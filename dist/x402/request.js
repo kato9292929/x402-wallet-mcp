@@ -154,7 +154,7 @@ export class X402Requester {
      */
     async networkPolicy(host, input) {
         const networks = input?.network ? NETWORK_NAMES[input.network] : undefined;
-        const asset = input?.asset;
+        const asset = input?.asset ?? (input?.network === "lightning" ? "BTC" : undefined);
         const avoid = sellerNetworkAvoid(host);
         if (this.deps.provider?.id !== "browser")
             return { networks, asset, avoidFamily: undefined, networkRank: undefined };

@@ -74,7 +74,8 @@ describe("Lightning (x402 lnbtc) through an approval link", () => {
     expect(r.status).toBe("awaiting_approval");
     expect(r.payment).toMatchObject({ network: LNBTC, chain: "Lightning", asset: "BTC", price: "100 sats" });
     expect(r.payment.priceUsd).toBeUndefined();
-    expect(r.show_user).toMatch(/WebLN or NWC/);
+    expect(r.show_user).toMatch(/phone's camera/);
+    expect(r.show_user).not.toMatch(/NWC/);
     expect(r.show_user).toMatch(/cannot be refunded/);
 
     const token = new URL(r.approve_url).searchParams.get("t");
@@ -184,14 +185,22 @@ describe("Lightning on two devices", () => {
   });
 });
 
-describe("Lightning while paused, and the fixes for paying on a phone", () => {
-  it("is not used without ?lightning=test, even when asked for", async () => {
+describe("Lightning only when asked, and the fixes for paying on a phone", () => {
+  it("is used only when the user asks to pay with Lightning, never on its own, on any connection", async () => {
     const plain = parseParams(new URL(`${ORIGIN}/mcp`));
+    // The seller takes only Lightning: without asking, nothing is payable.
+    await expect(requestPayment(plain, { url: URL_ }, ORIGIN, deps(() => [lnAccept()]).d)).rejects.toThrow(/None of the payment options/);
+    // Asked for (asset BTC, or network lightning): a link.
+    expect(((await requestPayment(plain, { url: URL_, asset: "BTC" }, ORIGIN, deps(() => [lnAccept()]).d)) as any).status).toBe("awaiting_approval");
+    expect(((await requestPayment(plain, { url: URL_, network: "lightning" }, ORIGIN, deps(() => [lnAccept()]).d)) as any).status).toBe("awaiting_approval");
+    // The approval page offers only the confirmed way: a wallet app on this device, and the preimage pasted.
+    const { approvalPage } = await import("../src/remote/page.js");
+    const { pageRecord } = await import("../src/remote/payments.js");
     const { d } = deps(() => [lnAccept()]);
-    await expect(requestPayment(plain, { url: URL_, asset: "BTC" }, ORIGIN, d)).rejects.toThrow(/None of the payment options/);
-    const b: any = await buyData(plain, { query: "Lightningで円周率を100桁", query_params: { digits: "3" } }, ORIGIN, d);
-    expect(b).toMatchObject({ status: "unavailable", paid: false });
-    expect(b.message).toMatch(/paused/);
+    const r: any = await requestPayment(plain, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    const html = approvalPage(await pageRecord(r.request_id, new URL(r.approve_url).searchParams.get("t"), d), ORIGIN);
+    expect(html).toMatch(/Pay in a wallet app on this device/);
+    expect(html).not.toMatch(/id="lnconnect"/);
   });
 
   it("shows the same invoice when Pay is pressed again, and takes a proof for any invoice issued for the link", async () => {
