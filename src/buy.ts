@@ -21,7 +21,7 @@ export interface BuyDataArgs {
   /** Fill required input the user did not give with the Bazaar's example values. Only when the user agreed to them. */
   use_example?: boolean;
   /** Pay on this network only. */
-  network?: "base" | "solana" | "polygon" | "lightning";
+  network?: "base" | "solana" | "polygon" | "kaia" | "lightning";
   /** Pay in this asset only (USDC, USDT, JPYC or BTC over Lightning). Without it USDC is chosen first. */
   asset?: "USDC" | "USDT" | "JPYC" | "BTC";
   /** Values for the endpoint's path parameters, e.g. {"ticker": "6339"} for /osd/catalyst/{ticker}. */

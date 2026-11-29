@@ -6,7 +6,7 @@
  * Ported from kato9292929/RFQ lib/base-rpc.ts (0943124), extended to Base Sepolia and
  * Solana mainnet / devnet.
  */
-import { BASE, BASE_SEPOLIA, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
+import { BASE, BASE_SEPOLIA, KAIA, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
 
 /** Public RPCs per network, tried after the dedicated one. Listed in the README. */
 export const PUBLIC_RPCS: Record<string, string[]> = {
@@ -15,6 +15,7 @@ export const PUBLIC_RPCS: Record<string, string[]> = {
   [SOLANA]: ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"],
   [SOLANA_DEVNET]: ["https://api.devnet.solana.com"],
   [POLYGON]: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.gateway.tenderly.co"],
+  [KAIA]: ["https://public-en.node.kaia.io"],
 };
 
 /** Env var holding the dedicated RPC for each network. */
@@ -24,6 +25,7 @@ export const DEDICATED_RPC_ENV: Record<string, string> = {
   [SOLANA]: "SOLANA_RPC_URL",
   [SOLANA_DEVNET]: "SOLANA_DEVNET_RPC_URL",
   [POLYGON]: "POLYGON_RPC_URL",
+  [KAIA]: "KAIA_RPC_URL",
 };
 
 export function rpcUrls(network: string): string[] {

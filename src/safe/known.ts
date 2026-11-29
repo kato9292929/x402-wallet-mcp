@@ -9,7 +9,7 @@ export interface VerifiedPayment {
   category: string;
   /** Method and path; omitted when the transaction alone does not say which endpoint of the seller it was. */
   endpoint?: string;
-  network: "base" | "solana" | "polygon";
+  network: "base" | "solana" | "polygon" | "kaia";
   /** The asset paid. */
   asset: "USDC" | "USDT" | "JPYC";
   priceUsd: string;
@@ -83,8 +83,8 @@ function sameSeller(host: string, listed: string): boolean {
 }
 
 /** The networks ("base", "solana", "polygon") a built-in success was paid on for this seller. */
-export function verifiedFamily(host: string): Set<"base" | "solana" | "polygon"> {
-  const out = new Set<"base" | "solana" | "polygon">();
+export function verifiedFamily(host: string): Set<"base" | "solana" | "polygon" | "kaia"> {
+  const out = new Set<"base" | "solana" | "polygon" | "kaia">();
   for (const v of VERIFIED_PAYMENTS) if (sameSeller(host, v.host)) out.add(v.network);
   return out;
 }

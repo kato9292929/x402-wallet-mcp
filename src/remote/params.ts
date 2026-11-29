@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG, type SpendConfig } from "../config.js";
  * The server holds no keys. `max` (per payment) and `daily` (24-hour total per address) are the limits for USD
  * assets (USDC, USDT); `max_jpy` and `daily_jpy` the same for JPY assets (JPYC), counted apart with no exchange
  * rate. All of them can only lower the defaults, never raise them. No tool can change any of this.
- * `base` is the EVM address: it pays on Base and on Polygon.
+ * `base` is the EVM address: it pays on Base, Polygon and Kaia.
  */
 export interface RemoteParams {
   solana?: string;

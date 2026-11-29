@@ -501,6 +501,13 @@ export const CHAIN_PARAMS: Record<number, unknown> = {
     rpcUrls: ["https://polygon-rpc.com"],
     blockExplorerUrls: ["https://polygonscan.com"],
   },
+  8217: {
+    chainId: "0x2019",
+    chainName: "Kaia",
+    nativeCurrency: { name: "KAIA", symbol: "KAIA", decimals: 18 },
+    rpcUrls: ["https://public-en.node.kaia.io"],
+    blockExplorerUrls: ["https://kaiascan.io"],
+  },
 };
 
 function approvalPage(d: ReturnType<BrowserWalletProvider["pageData"]>): string {
