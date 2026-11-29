@@ -1,4 +1,4 @@
-import { atomicToMicros, chainInfo, formatMicros, knownAsset, normalizeNetwork, type AssetInfo, type Currency } from "../chains.js";
+import { atomicToMicros, chainInfo, formatAssetAmount, formatMicros, knownAsset, normalizeNetwork, type AssetInfo, type Currency } from "../chains.js";
 
 /** A single entry of `accepts`, normalized across x402 v1 / v2 / Nevermined. */
 export interface Requirement {
@@ -146,7 +146,7 @@ export function describeRequirement(r: Requirement) {
     chain: chain?.name,
     testnet: chain?.testnet,
     priceUsd: r.priceMicros !== undefined && r.currency === "USD" ? formatMicros(r.priceMicros) : undefined,
-    price: r.priceMicros !== undefined && r.assetInfo ? `${formatMicros(r.priceMicros)} ${r.assetInfo.symbol}` : undefined,
+    price: r.priceMicros !== undefined && r.assetInfo ? formatAssetAmount(r.priceMicros, r.assetInfo) : undefined,
     amount: r.amount,
     asset: r.asset,
     assetSymbol: r.assetInfo?.symbol,

@@ -1,4 +1,4 @@
-import { atomicToMicros, chainInfo, formatMicros, knownAsset, normalizeNetwork } from "../chains.js";
+import { atomicToMicros, chainInfo, formatAssetAmount, formatMicros, knownAsset, normalizeNetwork } from "../chains.js";
 function decodeBase64Json(value) {
     return JSON.parse(Buffer.from(value.trim(), "base64").toString("utf8"));
 }
@@ -106,7 +106,7 @@ export function describeRequirement(r) {
         chain: chain?.name,
         testnet: chain?.testnet,
         priceUsd: r.priceMicros !== undefined && r.currency === "USD" ? formatMicros(r.priceMicros) : undefined,
-        price: r.priceMicros !== undefined && r.assetInfo ? `${formatMicros(r.priceMicros)} ${r.assetInfo.symbol}` : undefined,
+        price: r.priceMicros !== undefined && r.assetInfo ? formatAssetAmount(r.priceMicros, r.assetInfo) : undefined,
         amount: r.amount,
         asset: r.asset,
         assetSymbol: r.assetInfo?.symbol,
