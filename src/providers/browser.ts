@@ -264,7 +264,7 @@ export class BrowserWalletProvider implements WalletProvider {
     const session: Session = {
       id: randomBytes(8).toString("hex"),
       token: randomBytes(16).toString("hex"),
-      family: CHAINS[chain].family,
+      family: CHAINS[chain].family as "evm" | "solana",
       chain,
       info,
       approved: false,

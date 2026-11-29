@@ -37,8 +37,8 @@ async function registerTools(server, params, origin, d) {
         title: "Request an x402 payment (approval link)",
         description: "Use to buy one response from a paid API once the endpoint is known (to go from a description of the data to a link in one call, use " +
             "buy_data). Starts a payment for the x402 API and returns an approval link. Nothing is paid until the user opens the link and signs in " +
-            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base and Polygon). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon) " +
-            "and JPYC (Polygon). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
+            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base and Polygon). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon), " +
+            "JPYC (Polygon) and BTC over Lightning (x402 lnbtc; the user pays the invoice on the page with a WebLN / NWC wallet). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
             "apart, JPYC in JPYC), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
             "facilitator known to refuse Phantom-signed transactions (facilitator_incompatible) and whether the seller's Solana address can " +
             "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
@@ -55,13 +55,13 @@ async function registerTools(server, params, origin, d) {
                 .optional()
                 .describe("Default false. true pays even through a Solana facilitator known to refuse Phantom-signed transactions (for testing it)."),
             network: z
-                .enum(["base", "solana", "polygon"])
+                .enum(["base", "solana", "polygon", "lightning"])
                 .optional()
                 .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
             asset: z
-                .enum(["USDC", "USDT", "JPYC"])
+                .enum(["USDC", "USDT", "JPYC", "BTC"])
                 .optional()
-                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\"). Omit for USDC first; USDT or JPYC is used without it only when the seller takes nothing else"),
+                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\", \"pay with Lightning\" = BTC). Omit for USDC first; USDT, JPYC or BTC is used without it only when the seller takes nothing else"),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, async ({ allow_incompatible_facilitator, network, asset, ...args }) => run(async () => {
@@ -106,13 +106,13 @@ async function registerTools(server, params, origin, d) {
                 .describe('Values for path parameters of the endpoint, e.g. {"ticker": "6339"} for /osd/catalyst/{ticker}'),
             max_price_usd: z.string().optional().describe('Highest price per request to consider, e.g. "0.02" (never above the owner\'s limit)'),
             network: z
-                .enum(["base", "solana", "polygon"])
+                .enum(["base", "solana", "polygon", "lightning"])
                 .optional()
                 .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
             asset: z
-                .enum(["USDC", "USDT", "JPYC"])
+                .enum(["USDC", "USDT", "JPYC", "BTC"])
                 .optional()
-                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\"). Omit for USDC first; USDT or JPYC is used without it only when the seller takes nothing else"),
+                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\", \"pay with Lightning\" = BTC). Omit for USDC first; USDT, JPYC or BTC is used without it only when the seller takes nothing else"),
             use_example: z
                 .boolean()
                 .optional()

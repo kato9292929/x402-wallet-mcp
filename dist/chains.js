@@ -11,6 +11,8 @@ export const BASE_SEPOLIA = "eip155:84532";
 export const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
+/** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
+export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 export const CHAINS = {
     [BASE]: {
         caip2: BASE,
@@ -70,6 +72,17 @@ export const CHAINS = {
         ],
         explorerTx: (h) => `https://polygonscan.com/tx/${h}`,
     },
+    [LNBTC]: {
+        caip2: LNBTC,
+        name: "Lightning",
+        family: "lightning",
+        testnet: false,
+        usdc: "",
+        // amount is in millisatoshis: 3 decimals below the sat, so prices are kept in micro-sats like the other currencies.
+        assets: [{ symbol: "BTC", address: "BTC", decimals: 3, currency: "SAT", transfer: "bolt11" }],
+        // Lightning payments have no public explorer: the payment hash identifies the invoice.
+        explorerTx: () => "",
+    },
 };
 /** x402 v1 used plain network names; map them onto CAIP-2. */
 const V1_NAMES = {
@@ -84,8 +97,9 @@ export const NETWORK_NAMES = {
     base: [BASE, BASE_SEPOLIA],
     solana: [SOLANA, SOLANA_DEVNET],
     polygon: [POLYGON],
+    lightning: [LNBTC],
 };
-/** "base", "solana" or "polygon" for a CAIP-2 network (testnets map to their mainnet's name). */
+/** "base", "solana", "polygon" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
 export function networkName(network) {
     const n = normalizeNetwork(network);
     return Object.keys(NETWORK_NAMES).find((k) => NETWORK_NAMES[k].includes(n));
@@ -127,8 +141,13 @@ export function supportedAssetsText(testnet = false) {
     }
     return [...by].map(([s, chains]) => `${s} (${chains.join(", ")})`).join(", ");
 }
-/** "2 JPYC", "0.01 USDC": an amount in micro-units of the asset's currency, with the symbol. */
+/** "2.00 JPYC", "0.01 USDC", "100 sats": an amount in micro-units of the asset's currency, with the unit. */
 export function formatAssetAmount(micros, asset) {
+    if (asset.symbol === "BTC") {
+        const whole = micros / 1000000n;
+        const msat = (micros % 1000000n) / 1000n;
+        return `${whole}${msat ? "." + msat.toString().padStart(3, "0").replace(/0+$/, "") : ""} sats`;
+    }
     return `${formatMicros(micros)} ${asset.symbol}`;
 }
 /** "0.10" -> 100000n (micro-USD, i.e. 6 decimals). Throws on malformed input. */

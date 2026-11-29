@@ -12,18 +12,25 @@ export const BASE_SEPOLIA = "eip155:84532";
 export const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
+/** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
+export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 
-export type Currency = "USD" | "JPY";
-/** How the payer authorizes the transfer: EIP-3009 transferWithAuthorization, Permit2, or a Solana TransferChecked. */
-export type TransferMethod = "eip3009" | "permit2" | "svm";
+/** USD (USDC, USDT), JPY (JPYC) and SAT (Lightning BTC): each has its own limits, never converted. */
+export type Currency = "USD" | "JPY" | "SAT";
+/**
+ * How the payer authorizes the transfer: EIP-3009 transferWithAuthorization, Permit2, a Solana TransferChecked,
+ * or a BOLT11 invoice paid over Lightning (proved by its preimage).
+ */
+export type TransferMethod = "eip3009" | "permit2" | "svm" | "bolt11";
 
 export interface AssetInfo {
   /** The symbol users ask for: USDC, USDT or JPYC. */
-  symbol: "USDC" | "USDT" | "JPYC";
+  symbol: "USDC" | "USDT" | "JPYC" | "BTC";
   /** The token's own symbol when it differs (USDT0 on Polygon). */
   tokenSymbol?: string;
-  /** Contract address (EVM) or mint (Solana). */
+  /** Contract address (EVM), mint (Solana), or "BTC" (Lightning). */
   address: string;
+  /** Decimals of the 402's amount relative to the currency unit (Lightning: 3, millisatoshis per sat). */
   decimals: number;
   currency: Currency;
   transfer: TransferMethod;
@@ -36,7 +43,7 @@ export type NetworkMode = "testnet" | "mainnet";
 export interface ChainInfo {
   caip2: string;
   name: string;
-  family: "evm" | "solana";
+  family: "evm" | "solana" | "lightning";
   testnet: boolean;
   /** USDC on this chain (balances, faucet hints). */
   usdc: string;
@@ -104,6 +111,17 @@ export const CHAINS: Record<string, ChainInfo> = {
     ],
     explorerTx: (h) => `https://polygonscan.com/tx/${h}`,
   },
+  [LNBTC]: {
+    caip2: LNBTC,
+    name: "Lightning",
+    family: "lightning",
+    testnet: false,
+    usdc: "",
+    // amount is in millisatoshis: 3 decimals below the sat, so prices are kept in micro-sats like the other currencies.
+    assets: [{ symbol: "BTC", address: "BTC", decimals: 3, currency: "SAT", transfer: "bolt11" }],
+    // Lightning payments have no public explorer: the payment hash identifies the invoice.
+    explorerTx: () => "",
+  },
 };
 
 /** x402 v1 used plain network names; map them onto CAIP-2. */
@@ -116,16 +134,17 @@ const V1_NAMES: Record<string, string> = {
 };
 
 /** The networks a user can name (the `network` input): each maps to its mainnet and testnet. */
-export const NETWORK_NAMES: Record<"base" | "solana" | "polygon", string[]> = {
+export const NETWORK_NAMES: Record<"base" | "solana" | "polygon" | "lightning", string[]> = {
   base: [BASE, BASE_SEPOLIA],
   solana: [SOLANA, SOLANA_DEVNET],
   polygon: [POLYGON],
+  lightning: [LNBTC],
 };
 
-/** "base", "solana" or "polygon" for a CAIP-2 network (testnets map to their mainnet's name). */
-export function networkName(network: string): "base" | "solana" | "polygon" | undefined {
+/** "base", "solana", "polygon" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
+export function networkName(network: string): "base" | "solana" | "polygon" | "lightning" | undefined {
   const n = normalizeNetwork(network);
-  return (Object.keys(NETWORK_NAMES) as ("base" | "solana" | "polygon")[]).find((k) => NETWORK_NAMES[k].includes(n));
+  return (Object.keys(NETWORK_NAMES) as ("base" | "solana" | "polygon" | "lightning")[]).find((k) => NETWORK_NAMES[k].includes(n));
 }
 
 export function normalizeNetwork(network: string): string {
@@ -169,8 +188,13 @@ export function supportedAssetsText(testnet = false): string {
   return [...by].map(([s, chains]) => `${s} (${chains.join(", ")})`).join(", ");
 }
 
-/** "2 JPYC", "0.01 USDC": an amount in micro-units of the asset's currency, with the symbol. */
+/** "2.00 JPYC", "0.01 USDC", "100 sats": an amount in micro-units of the asset's currency, with the unit. */
 export function formatAssetAmount(micros: bigint, asset: Pick<AssetInfo, "symbol">): string {
+  if (asset.symbol === "BTC") {
+    const whole = micros / 1_000_000n;
+    const msat = (micros % 1_000_000n) / 1000n;
+    return `${whole}${msat ? "." + msat.toString().padStart(3, "0").replace(/0+$/, "") : ""} sats`;
+  }
   return `${formatMicros(micros)} ${asset.symbol}`;
 }
 

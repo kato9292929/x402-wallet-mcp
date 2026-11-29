@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { LNBTC, parseUsdToMicros } from "../src/chains.js";
+import { SpendGuard } from "../src/limits.js";
+import { configFor, parseParams } from "../src/remote/params.js";
+import { buildPayment, getResult, requestPayment, signAndPay, type FlowDeps } from "../src/remote/payments.js";
+import { memoryStore } from "../src/remote/store.js";
+import { httpRequestHash } from "../src/x402/lnbtc.js";
+import { makeInvoice } from "./lnhelpers.js";
+
+const ORIGIN = "https://agentpay.test";
+const URL_ = "https://pi.test/digits-of-pi?digits=3";
+const PRIV = 7n;
+const PAY_TO = secp256k1.getPublicKey(PRIV.toString(16).padStart(64, "0"), true);
+const PAY_TO_HEX = Buffer.from(PAY_TO).toString("hex");
+const PREIMAGE = "c0".repeat(32);
+const PAYMENT_HASH = createHash("sha256").update(Buffer.from(PREIMAGE, "hex")).digest("hex");
+const REQ_HASH = httpRequestHash({ method: "GET", url: URL_, body: new Uint8Array(), headers: {} }, []);
+
+const lnAccept = (o: { amount?: string; priv?: bigint; descriptionHash?: string } = {}) => ({
+  scheme: "exact",
+  network: LNBTC,
+  asset: "BTC",
+  amount: o.amount ?? "100000",
+  payTo: PAY_TO_HEX,
+  maxTimeoutSeconds: 300,
+  extra: {
+    assetTransferMethod: "bolt11",
+    paymentFlow: "upfront",
+    requestHash: REQ_HASH,
+    requestBindingProfile: "http:1",
+    requestBindingParams: { headers: [] },
+    invoice: makeInvoice({
+      priv: o.priv ?? PRIV,
+      hrp: "lnbc1u",
+      timestamp: Math.floor(Date.now() / 1000) - 5,
+      descriptionHash: o.descriptionHash ?? REQ_HASH,
+      paymentHash: PAYMENT_HASH,
+    }),
+  },
+});
+const res402 = (accepts: unknown[]) => {
+  const pr = { x402Version: 2, resource: { url: URL_ }, accepts };
+  return new Response(JSON.stringify(pr), { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(pr)).toString("base64") } });
+};
+
+function deps(accepts: () => unknown[], paid: (headers: Headers) => Response = () => new Response(JSON.stringify({ pi: "3.142" }), { status: 200 })) {
+  const sent: Headers[] = [];
+  const d: FlowDeps = {
+    store: memoryStore(),
+    client: { conn: "s:test", bySession: true, ip: "ip:x", anthropic: true },
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
+      const h = new Headers(init?.headers);
+      if (h.get("payment-signature")) {
+        sent.push(h);
+        return paid(h);
+      }
+      return res402(accepts());
+    }) as typeof fetch,
+    requesterOverrides: { probe: async () => ({ status: "unscored", host: "pi.test" }) as any, bazaarPrice: async () => null },
+  };
+  return { d, sent };
+}
+const params = parseParams(new URL(`${ORIGIN}/mcp`));
+
+describe("Lightning (x402 lnbtc) through an approval link", () => {
+  it("checks the invoice before a link, pays with the preimage, and sends exactly the accepted terms", async () => {
+    const { d, sent } = deps(() => [lnAccept()]);
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    expect(r.status).toBe("awaiting_approval");
+    expect(r.payment).toMatchObject({ network: LNBTC, chain: "Lightning", asset: "BTC", price: "100 sats" });
+    expect(r.show_user).toMatch(/WebLN or NWC/);
+    expect(r.show_user).toMatch(/cannot be refunded/);
+
+    const token = new URL(r.approve_url).searchParams.get("t");
+    const b: any = await buildPayment(r.request_id, token, d);
+    expect(b).toMatchObject({ family: "lightning", paymentHash: PAYMENT_HASH, maxFeeSats: "10" });
+
+    // A preimage that does not hash to the payment hash is refused, and nothing reaches the seller.
+    await expect(signAndPay(r.request_id, token, "ab".repeat(32), d)).rejects.toThrow(/does not match/);
+    expect(sent).toHaveLength(0);
+
+    const out: any = await signAndPay(r.request_id, token, PREIMAGE, d);
+    expect(out).toMatchObject({ status: "fulfilled", paid: true });
+    expect(sent).toHaveLength(1);
+    const payload = JSON.parse(Buffer.from(sent[0].get("payment-signature")!, "base64").toString());
+    expect(payload).toMatchObject({ x402Version: 2, accepted: { network: LNBTC, payTo: PAY_TO_HEX, amount: "100000" }, payload: { preimage: PREIMAGE } });
+    expect(payload.accepted.extra.invoice).toBe(b.invoice);
+    const result: any = await getResult(r.request_id, d);
+    expect(result).toMatchObject({ status: "fulfilled", paid: true, settlement: "verified", lightning: { payment_hash: PAYMENT_HASH } });
+    expect(result.lightning.preimage).toBeUndefined();
+  });
+
+  it("paid but not delivered: keeps the preimage as the proof and says there is no refund", async () => {
+    const { d } = deps(() => [lnAccept()], () => new Response(JSON.stringify({ error: "settle failed" }), { status: 502 }));
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    const token = new URL(r.approve_url).searchParams.get("t");
+    await buildPayment(r.request_id, token, d);
+    const out: any = await signAndPay(r.request_id, token, PREIMAGE, d);
+    expect(out).toMatchObject({ status: "not_delivered", paid: true });
+    const result: any = await getResult(r.request_id, d);
+    expect(result.lightning).toMatchObject({ payment_hash: PAYMENT_HASH, preimage: PREIMAGE });
+    expect(result.lightning.note).toMatch(/no refund/);
+  });
+
+  it("makes no link when the invoice fails a check (another signer, another amount, another request)", async () => {
+    for (const bad of [lnAccept({ priv: 8n }), lnAccept({ amount: "120000" }), lnAccept({ descriptionHash: "ff".repeat(32) })]) {
+      const { d } = deps(() => [bad]);
+      const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+      expect(r).toMatchObject({ status: "blocked", blocked_reason: "lightning_invoice_invalid" });
+      expect(r.check).toMatch(/^invalid_exact_lnbtc_/);
+    }
+  });
+
+  it("is chosen only when asked (or the only option): USDC first otherwise", async () => {
+    const usdc = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", payTo: "0x000000000000000000000000000000000000dEaD", maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
+    const both = deps(() => [lnAccept(), usdc]);
+    expect(((await requestPayment(params, { url: URL_ }, ORIGIN, both.d)) as any).payment.asset).toBe("USDC");
+    expect(((await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, deps(() => [lnAccept(), usdc]).d)) as any).payment.asset).toBe("BTC");
+  });
+});
+
+describe("sats limits", () => {
+  it("are their own: max_sats per payment, daily_sats with the max_fee_sats allowance, lower-only", () => {
+    const cfg = configFor(parseParams(new URL(`${ORIGIN}/mcp`)));
+    expect(cfg).toMatchObject({ perCallMaxSats: "150", perCallMaxFeeSats: "10", perSessionMaxSats: "1500" });
+    const g = new SpendGuard(parseUsdToMicros("0.99"), parseUsdToMicros("149"), 0n);
+    expect(() => g.checkAmount(cfg, parseUsdToMicros("100"), "SAT")).not.toThrow();
+    expect(() => g.checkAmount(cfg, parseUsdToMicros("151"), "SAT")).toThrow(/per-call limit for Lightning/);
+    // 1,400 sats spent: 100 + the 10-sat fee allowance would pass 1,500.
+    const full = new SpendGuard(0n, 0n, parseUsdToMicros("1400"));
+    expect(() => full.checkAmount(cfg, parseUsdToMicros("95"), "SAT")).toThrow(/per-session limit for Lightning/);
+    expect(() => full.checkAmount(cfg, parseUsdToMicros("90"), "SAT")).not.toThrow();
+    const lower = configFor(parseParams(new URL(`${ORIGIN}/mcp?max_sats=50&max_fee_sats=3&daily_sats=200`)));
+    expect(lower).toMatchObject({ perCallMaxSats: "50", perCallMaxFeeSats: "3", perSessionMaxSats: "200" });
+    const higher = configFor(parseParams(new URL(`${ORIGIN}/mcp?max_sats=5000&max_fee_sats=100&daily_sats=99999`)));
+    expect(higher).toMatchObject({ perCallMaxSats: "150", perCallMaxFeeSats: "10", perSessionMaxSats: "1500" });
+  });
+});

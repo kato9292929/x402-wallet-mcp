@@ -15,7 +15,8 @@ import {
   getTransactionEncoder,
 } from "@solana/kit";
 import { getAddress, getTypesForEIP712Domain, recoverTypedDataAddress, serializeTypedData } from "viem";
-import { CHAINS, NETWORK_NAMES, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
+import { CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
+import { preimageMatches } from "../x402/lnbtc.js";
 import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords, type BuyDataArgs } from "../buy.js";
 import { lookupProbe } from "../safe/probe.js";
@@ -93,7 +94,9 @@ export interface PendingRecord {
 }
 
 interface BuildRecord {
-  family: "evm" | "solana";
+  family: "evm" | "solana" | "lightning";
+  /** Lightning: the invoice the page pays (saved with the accepted terms before paying). */
+  lightning?: { invoice: string; paymentHash: string; amountMsat: string; expiresAt: number };
   /** Permit2: the token approval the wallet sends before signing (first payment with this token only). */
   approval?: { to: string; data: string; amount: string };
   prep: string;
@@ -188,9 +191,10 @@ export async function requesterFor(params: RemoteParams, deps: FlowDeps): Promis
     usd += await spent24h(deps.store, a, "USD");
     jpy += await spent24h(deps.store, a, "JPY");
   }
+  const sat = await spent24h(deps.store, lightningPayer(deps.client?.conn), "SAT");
   return new X402Requester({
     provider: wallet,
-    guard: new SpendGuard(usd, jpy),
+    guard: new SpendGuard(usd, jpy, sat),
     fetch: deps.fetch,
     loadConfig: async () => configFor(params),
     log,
@@ -221,6 +225,12 @@ export async function requesterFor(params: RemoteParams, deps: FlowDeps): Promis
   });
 }
 
+/**
+ * Lightning has no payer address: its 24-hour total is kept per connection (MCP session, or IP without one), under
+ * this key.
+ */
+export const lightningPayer = (conn: string | undefined) => `lightning:conn:${conn ?? "unknown"}`;
+
 export function phantomBrowseLink(pageUrl: string, origin: string): string {
   return `https://phantom.app/ul/browse/${encodeURIComponent(pageUrl)}?ref=${encodeURIComponent(origin)}`;
 }
@@ -240,7 +250,7 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
     );
   }
   const symbol = sel.assetInfo.symbol;
-  const price = `${formatMicros(sel.priceMicros)} ${symbol}`;
+  const price = formatAssetAmount(sel.priceMicros, sel.assetInfo);
   const wallet = new AddressWallet(params);
   const payer = wallet.knows(sel.network) ? await wallet.address(sel.network) : "";
   // Links are counted per wallet address (when the URL has one), per connection (MCP session or IP), per IP
@@ -294,7 +304,8 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
   await deps.store.set(K.count(TOTAL_KEY), [...all, { id: rec.id, exp: rec.expiresAt }].slice(-MAX_PENDING_TOTAL), PENDING_TTL_S);
   const approveUrl = `${origin}/approve/${rec.id}?t=${rec.token}`;
   const solana = CHAINS[sel.network]?.family === "solana";
-  const signWith = solana ? "Phantom" : "Rabby / MetaMask";
+  const lightning = CHAINS[sel.network]?.family === "lightning";
+  const signWith = lightning ? "a Lightning wallet (WebLN / NWC, e.g. Alby)" : solana ? "Phantom" : "Rabby / MetaMask";
   return JSON.parse(
     toJson({
       url: input.url,
@@ -311,12 +322,13 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
         price,
         priceUsd: sel.currency === "USD" ? rec.priceUsd : undefined,
         payTo: sel.payTo,
-        payer: payer || `the ${signWith} wallet the user connects on the approval page`,
+        payer: lightning ? "the Lightning wallet the user pays from on the approval page" : payer || `the ${signWith} wallet the user connects on the approval page`,
+        ...(lightning ? { routing_fee: `added by the wallet on top of the price; up to ${configFor(params).perCallMaxFeeSats} sats are counted against the daily limit` } : {}),
       },
       probe: prep.probeOut,
       price_check: prep.priceCheck,
       warnings: prep.warnings.length ? prep.warnings : undefined,
-      show_user: showUserForApproval(solana ? "solana" : "evm", {
+      show_user: showUserForApproval(lightning ? "lightning" : solana ? "solana" : ("evm" as const), {
         asset: symbol,
         chain: CHAINS[sel.network]?.name,
         jpy: sel.currency === "JPY",
@@ -324,9 +336,11 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
       }),
       next_step:
         `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is ${price} on ${CHAINS[sel.network]?.name}, signed in ${signWith}. ` +
-        (solana
-          ? "Show the user approve_url as a link (and phantom_app_url for approving on a phone in the Phantom app). "
-          : "Show the user approve_url as a link to open in a browser with Rabby or MetaMask. ") +
+        (lightning
+          ? "Show the user approve_url as a link: they pay the invoice there with a WebLN / NWC wallet, or from another wallet by QR code and paste the preimage. Routing fees are added on top, and Lightning payments cannot be refunded. "
+          : solana
+            ? "Show the user approve_url as a link (and phantom_app_url for approving on a phone in the Phantom app). "
+            : "Show the user approve_url as a link to open in a browser with Rabby or MetaMask. ") +
         "The link expires in 5 minutes. If Phantom says the request could not be simulated, the user can cancel: nothing is paid. " +
         "After the user says they approved or rejected, call get_x402_result with request_id.",
     }),
@@ -344,14 +358,21 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
 export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: string, deps: FlowDeps) {
   // "JPYCで…" / "pay in USDT": a request that names the asset pays in it, as if asset were set.
   if (!args.asset) {
-    const named = /jpyc/i.test(args.query) ? "JPYC" : /usdt/i.test(args.query) ? "USDT" : undefined;
+    // "BTC" alone is often what the data is about ("btc price"), so only Lightning words or "pay in BTC" name it.
+    const named = /jpyc/i.test(args.query)
+      ? "JPYC"
+      : /usdt/i.test(args.query)
+        ? "USDT"
+        : /lightning|ライトニング|\bsats?\b|satoshi|サトシ|(btc|ビットコイン)で(払|支払)|pay (in|with) (btc|bitcoin)/i.test(args.query)
+          ? "BTC"
+          : undefined;
     if (named) args = { ...args, asset: named };
   }
   const perCall = parseUsdToMicros(params.perCallMaxUsd);
   const asked = args.max_price_usd ? parseUsdToMicros(args.max_price_usd) : perCall;
   const cap = asked < perCall ? asked : perCall;
   // JPY assets have their own per-payment limit (max_price_usd does not apply to them: no exchange rate is used).
-  const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy) };
+  const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy), SAT: parseUsdToMicros(configFor(params).perCallMaxSats) };
   const named = args.network ? NETWORK_NAMES[args.network] : undefined;
   const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
   const found = await findCandidates(args, networks, caps, deps.fetch);
@@ -580,6 +601,7 @@ async function buildUnsigned(prep: Prepared, payer: string) {
 /** The wallet that will pay: fixed by the connection URL, or the one the user connected on the page. */
 function payerFor(rec: PendingRecord, fromPage: string | undefined): string {
   const family = CHAINS[rec.network].family;
+  if (family === "lightning") return rec.payer || `lightning:${rec.countKey}`;
   const given = (fromPage ?? "").trim();
   if (rec.payer) {
     if (given && given.toLowerCase() !== rec.payer.toLowerCase()) {
@@ -596,6 +618,7 @@ function payerFor(rec: PendingRecord, fromPage: string | undefined): string {
 }
 
 function paramsWithPayer(rec: PendingRecord, payer: string): RemoteParams {
+  if (CHAINS[rec.network].family === "lightning") return rec.params;
   return CHAINS[rec.network].family === "solana" ? { ...rec.params, solana: payer } : { ...rec.params, base: payer as `0x${string}` };
 }
 
@@ -640,6 +663,25 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
       deps,
     );
     throw new FlowError("The seller's terms changed from what is shown. Nothing was paid.", 409);
+  }
+
+  if (CHAINS[sel.network].family === "lightning") {
+    // The invoice from this fresh 402, which passed every check again just now; its accepted terms are saved
+    // here before the user pays, and the paid retry uses exactly them.
+    if (!prep.lightning) throw new FlowError("Could not prepare the Lightning payment.", 500);
+    const record: BuildRecord = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning };
+    await deps.store.set(K.build(id), record, BUILD_TTL_S);
+    const remaining = Math.max(BUILD_TTL_S, Math.ceil((rec.expiresAt - Date.now()) / 1000));
+    await deps.store.set(K.pending(id), { ...rec, state: "signing" }, remaining);
+    const cfg = configFor(rec.params);
+    return {
+      family: "lightning",
+      invoice: prep.lightning.invoice,
+      paymentHash: prep.lightning.paymentHash,
+      amount: formatAssetAmount(sel.priceMicros!, sel.assetInfo!),
+      maxFeeSats: cfg.perCallMaxFeeSats,
+      invoiceExpiresAt: prep.lightning.expiresAt * 1000,
+    };
   }
 
   let approval: BuildRecord["approval"];
@@ -892,6 +934,22 @@ export function evmPaymentRecord(typedDataJson: string, payment: ExactPayment) {
 }
 
 async function attachSignature(b: BuildRecord, payer: string, signature: string, signedTx?: string, want?: SolanaPaymentExpectation): Promise<ExactPayment> {
+  if (b.family === "lightning") {
+    // Lightning: the wallet already paid; the preimage proves it. Checked against the invoice's payment hash before
+    // anything is sent, then sent with exactly the accepted terms (the original invoice) and the same URL.
+    const preimage = signature.trim();
+    if (!b.lightning || !preimageMatches(preimage, b.lightning.paymentHash)) {
+      throw new FlowError("This preimage does not match the invoice's payment hash, so nothing was sent to the seller. Check that the payment completed, then paste its preimage again.");
+    }
+    const prep = fromJson<Prepared>(b.prep);
+    const resource = (prep.rawPaymentRequired as { resource?: unknown }).resource;
+    const accepted = { ...(prep.selected.raw as Record<string, unknown>) };
+    const x402Version = Number((prep.rawPaymentRequired as { x402Version?: unknown }).x402Version ?? 2) || 2;
+    const sent = { x402Version, ...(resource ? { resource } : {}), accepted, payload: { preimage } };
+    const headers = new x402HTTPClient(new x402Client()).encodePaymentSignatureHeader(sent as any);
+    // payerKeyOf reads the payment hash; the preimage is not kept in the payload record.
+    return { headers, payload: { paymentHash: b.lightning.paymentHash } };
+  }
   const payload = fromJson<Record<string, any>>(b.payload);
   if (b.family === "solana") {
     let sig: Uint8Array;
@@ -967,7 +1025,7 @@ export async function signAndPay(id: string, token: string | null, signature: st
   const sent: SentRecord = {
     rec,
     payerKey: payerKey ? toJson(payerKey) : null,
-    priceMicros: String(prep.selected.priceMicros ?? 0n),
+    priceMicros: String(SpendGuard.charge(prep.cfg, prep.selected.priceMicros ?? 0n, prep.selected.currency ?? "USD")),
     currency: prep.selected.currency ?? "USD",
     sentAt,
     landBy: landDeadline(b, payment),
@@ -1009,7 +1067,19 @@ export async function signAndPay(id: string, token: string | null, signature: st
       timing: result.timing,
     };
   }
-  if (result.paid !== false) await addSpent(deps.store, rec.payer, BigInt(prep.selected.priceMicros ?? 0n), prep.selected.currency ?? "USD");
+  if (b.family === "lightning") {
+    const delivered = result.status === "fulfilled" || result.status === "recovered_by_retry";
+    result.lightning = {
+      payment_hash: b.lightning!.paymentHash,
+      // The preimage is the bearer proof of payment: shown only when the data did not arrive, to take up with the seller.
+      ...(delivered ? {} : { preimage: signature.trim() }),
+      proof: "SHA-256(preimage) equals the invoice's payment hash: paid.",
+      ...(delivered ? {} : { note: "Paid but not delivered. Lightning has no refund; the preimage and the original invoice are the proof of payment, to take up with the seller." }),
+    };
+  }
+  if (result.paid !== false) {
+    await addSpent(deps.store, rec.payer, SpendGuard.charge(prep.cfg, BigInt(prep.selected.priceMicros ?? 0n), prep.selected.currency ?? "USD"), prep.selected.currency ?? "USD");
+  }
   await finishWith(rec, result, deps);
   return {
     status: result.status,

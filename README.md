@@ -40,6 +40,7 @@ This one URL pays on Solana, Base and Polygon, in these assets:
 | USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
 | USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
 | JPYC | Polygon | counted against its own limits, in JPYC |
+| BTC | Lightning (x402 `lnbtc`, mainnet) | the user pays the invoice on the approval page with a WebLN / NWC wallet (Bitcoin Connect), or from another wallet by QR code and pastes the preimage. Routing fees are added on top; no refunds |
 
 Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
 
@@ -54,8 +55,13 @@ You pick the wallet on the approval page. The URL can also carry settings, all o
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |
 | `max_jpy` | Per-payment limit for JPYC, in JPYC (can only be lowered) | `15` |
 | `daily_jpy` | 24-hour JPYC total per wallet, in JPYC (can only be lowered) | `150` |
+| `max_sats` | Per-payment limit for Lightning (the invoice amount), in sats (can only be lowered) | `150` |
+| `max_fee_sats` | Routing fee counted per Lightning payment, in sats (can only be lowered) | `10` |
+| `daily_sats` | 24-hour Lightning total per connection, fees included, in sats (can only be lowered) | `1500` |
 
-USD assets (USDC, USDT) count against `max` / `daily`, JPYC against `max_jpy` / `daily_jpy`. No exchange rate is applied between them.
+USD assets (USDC, USDT) count against `max` / `daily`, JPYC against `max_jpy` / `daily_jpy`, Lightning against the sats limits. No exchange rate is applied between them. A Lightning payment counts its invoice amount plus `max_fee_sats` against `daily_sats`, since the wallet's actual routing fee is not known.
+
+Lightning (`lnbtc`): before a link is made, the server runs every check the x402 `exact`/`lnbtc` specification asks of a client: the BOLT11 invoice decodes and its signer is `payTo`, its currency, amount and expiry match, it is not expired or created in the future, and the request hash recomputed from the exact request matches both `requestHash` and the invoice's description hash. The page and the server both check that SHA-256 of the preimage is the payment hash before anything is sent; `paid` is true only then. The paid retry sends the accepted terms with the original invoice and the same URL.
 
 Example: `https://agentpay.x402jp.com/mcp?network=testnet&max=0.05`. No tool can change these settings.
 

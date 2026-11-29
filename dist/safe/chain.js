@@ -30,6 +30,14 @@ export function payerKeyOf(payload, req, payerAddress) {
         asset: String(req.asset ?? ""),
         amount: BigInt(req.amount ?? "0"),
     };
+    if (family === "lightning") {
+        // The preimage proves the payment; the payment hash identifies it. The preimage itself is never kept here.
+        const invoice = String(req.extra?.invoice ?? "");
+        const hash = String(payload?.paymentHash ?? "");
+        if (!/^[0-9a-f]{64}$/.test(hash))
+            throw new Error("Lightning payload has no payment hash");
+        return { ...base, payer: payerAddress, key: hash, ...(invoice ? {} : {}) };
+    }
     if (family === "evm") {
         // Permit2: the facilitator's transaction is found only through the seller's settlement header (checked by its
         // Transfer payer -> payTo), since a Permit2 nonce leaves no event of its own on the token.
@@ -241,5 +249,9 @@ export async function findPayment(k, headerTx, opts = {}) {
         intervalMs: opts.intervalMs ?? 5000,
         blockWindow: opts.blockWindow ?? 1800,
     };
+    // Lightning has nothing to find on chain: a payment is sent only after its preimage was checked against the
+    // payment hash, which proves it was paid.
+    if (k.family === "lightning")
+        return { settlement: "verified", tx: k.key, transferred: k.amount, headerTxMatched: headerTx ? headerTx === k.key : null };
     return k.family === "evm" ? findBase(k, headerTx, o) : findSolana(k, headerTx, o);
 }

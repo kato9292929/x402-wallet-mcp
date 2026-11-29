@@ -24,7 +24,7 @@ const topicAddr = (a: string) => "0x" + a.toLowerCase().replace(/^0x/, "").padSt
 /** The payer-side key of a signed payment: Solana payer signature or EIP-3009 nonce. */
 export interface PayerKey {
   network: string;
-  family: "evm" | "solana";
+  family: "evm" | "solana" | "lightning";
   payer: string;
   /** EVM: authorization nonce (lowercase). Solana: the payer's own signature (base58). */
   key: string;
@@ -36,7 +36,7 @@ export interface PayerKey {
 /** Reads the payer key from a signed exact-scheme payment payload. */
 export function payerKeyOf(
   payload: Record<string, any>,
-  req: { network: string; payTo?: string; asset?: string; amount?: string },
+  req: { network: string; payTo?: string; asset?: string; amount?: string; extra?: Record<string, unknown> },
   payerAddress: string,
 ): PayerKey {
   const family = chainInfo(req.network)?.family;
@@ -48,6 +48,13 @@ export function payerKeyOf(
     asset: String(req.asset ?? ""),
     amount: BigInt(req.amount ?? "0"),
   };
+  if (family === "lightning") {
+    // The preimage proves the payment; the payment hash identifies it. The preimage itself is never kept here.
+    const invoice = String((req as { extra?: { invoice?: unknown } }).extra?.invoice ?? "");
+    const hash = String((payload as any)?.paymentHash ?? "");
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Lightning payload has no payment hash");
+    return { ...base, payer: payerAddress, key: hash, ...(invoice ? {} : {}) };
+  }
   if (family === "evm") {
     // Permit2: the facilitator's transaction is found only through the seller's settlement header (checked by its
     // Transfer payer -> payTo), since a Permit2 nonce leaves no event of its own on the token.
@@ -270,5 +277,8 @@ export async function findPayment(k: PayerKey, headerTx: string | null, opts: Fi
     intervalMs: opts.intervalMs ?? 5000,
     blockWindow: opts.blockWindow ?? 1800,
   };
+  // Lightning has nothing to find on chain: a payment is sent only after its preimage was checked against the
+  // payment hash, which proves it was paid.
+  if (k.family === "lightning") return { settlement: "verified", tx: k.key, transferred: k.amount, headerTxMatched: headerTx ? headerTx === k.key : null };
   return k.family === "evm" ? findBase(k, headerTx, o) : findSolana(k, headerTx, o);
 }

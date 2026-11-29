@@ -19,7 +19,14 @@ export function showUserForApproval(family, pay = {}) {
     return [
         "How to pay",
         `1. Open the approval link and check the amount${pay.asset && pay.chain ? ` (in ${pay.asset} on ${pay.chain})` : ""}, the API and the address you pay to.`,
-        "2. Sign in your wallet (Solana: Phantom / Base and Polygon: Rabby or MetaMask). Nothing is paid until you sign.",
+        family === "lightning"
+            ? "2. Pay the invoice on the page with a Lightning wallet that supports WebLN or NWC (e.g. Alby), or scan its QR code with another wallet and paste the preimage it shows. Nothing is paid until you pay."
+            : "2. Sign in your wallet (Solana: Phantom / Base and Polygon: Rabby or MetaMask). Nothing is paid until you sign.",
+        ...(family === "lightning"
+            ? [
+                "   Your wallet adds a routing fee on top of the price. Lightning payments cannot be refunded: if the data does not arrive, the preimage is your proof of payment.",
+            ]
+            : []),
         ...(pay.permit2
             ? [
                 `   The first time you pay in ${pay.asset ?? "this token"}${pay.chain ? ` on ${pay.chain}` : ""}, your wallet first asks you to allow Permit2 to move it,`,
