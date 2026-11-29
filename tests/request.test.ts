@@ -381,7 +381,7 @@ describe("RPC failover in the chain check", () => {
     expect(sellerCalls).toHaveLength(2);
   });
 
-  it("every RPC fails: settlement unknown, counted, not re-sent", async () => {
+  it("every RPC fails: unconfirmed (never shown as paid), counted, not re-sent", async () => {
     const rpcFetch = (async () => new Response("Too Many Requests", { status: 429 })) as unknown as typeof fetch;
     const rpc = (network: string, method: string, params: unknown[]) =>
       rpcCall(network, method, params, { urls: ["https://a.rpc", "https://b.rpc"], fetch: rpcFetch, attempts: 1, delayMs: 0 });
@@ -391,7 +391,7 @@ describe("RPC failover in the chain check", () => {
       deps: { findOptions: { rpc: rpc as any, attempts: 1, intervalMs: 0 } },
     });
     const r = await requester.request({ url: URL_ });
-    expect(r).toMatchObject({ status: "not_delivered", settlement: "unknown" });
+    expect(r).toMatchObject({ status: "unconfirmed", settlement: "unknown", paid: null });
     expect(sellerCalls).toHaveLength(2);
     expect(guard.sessionSpentMicros).toBe(1000n);
   });

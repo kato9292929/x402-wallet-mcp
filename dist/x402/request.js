@@ -734,6 +734,8 @@ export class X402Requester {
         const paymentId = payerKey ? (payerKey.family === "evm" ? payerKey.key : chain.tx) : null;
         if (res.status === 200) {
             status = "fulfilled";
+            if (chain.settlement === "unknown")
+                warnings.push("The seller delivered; whether the payment landed could not be confirmed on chain yet (every RPC failed).");
             if (chain.settlement === "not_found") {
                 this.deps.guard.release(reserved, currency);
                 warnings.push("The seller delivered but no transfer was found on chain (delivered without settlement); nothing was counted as spent.");
@@ -795,9 +797,11 @@ export class X402Requester {
             });
         }
         else {
-            // Could not tell whether money moved: not re-sent, kept counted.
-            status = "not_delivered";
-            warnings.push("Could not confirm on chain whether the payment landed (all RPCs failed); it was not re-sent and is counted as spent.");
+            // Could not tell whether money moved (every RPC failed): never shown as paid. Not re-sent; counted against
+            // the limits until the chain says otherwise, and checked again later.
+            status = "unconfirmed";
+            warnings.push("The seller did not deliver, and whether the payment landed could not be confirmed on chain (every RPC failed). It is shown as " +
+                "unconfirmed, not as paid; it was not re-sent, and it is checked again when the result is asked for.");
         }
         // A browser-wallet payment that went through: this seller's network (and its Solana facilitator) is preferred next time.
         if ((status === "fulfilled" || status === "recovered_by_retry") && chain.settlement !== "not_found" && this.deps.provider?.id === "browser") {
@@ -867,7 +871,8 @@ export class X402Requester {
             url: input.url,
             status,
             http_status: finalHttp,
-            paid: chain.settlement !== "not_found",
+            // true only when the transfer was found on chain; null when it could not be checked.
+            paid: chain.settlement === "verified" ? true : chain.settlement === "not_found" ? false : null,
             body: finalBody.body,
             content_type: finalBody.contentType,
             encoding: finalBody.encoding,
