@@ -18,11 +18,23 @@ export const NOTICE = [
 ].join("\n");
 
 /** Shown with an approval link: how to pay, then the notice. Solana adds the phone link. */
-export function showUserForApproval(family: "solana" | "evm"): string {
+export function showUserForApproval(
+  family: "solana" | "evm",
+  pay: { asset?: string; chain?: string; jpy?: boolean; permit2?: boolean } = {},
+): string {
   return [
     "How to pay",
-    "1. Open the approval link and check the amount, the API and the address you pay to.",
-    "2. Sign in your wallet (Solana: Phantom / Base: Rabby or MetaMask). Nothing is paid until you sign.",
+    `1. Open the approval link and check the amount${pay.asset && pay.chain ? ` (in ${pay.asset} on ${pay.chain})` : ""}, the API and the address you pay to.`,
+    "2. Sign in your wallet (Solana: Phantom / Base and Polygon: Rabby or MetaMask). Nothing is paid until you sign.",
+    ...(pay.permit2
+      ? [
+          `   The first time you pay in ${pay.asset ?? "this token"}${pay.chain ? ` on ${pay.chain}` : ""}, your wallet first asks you to allow Permit2 to move it,`,
+          "   up to your 24-hour limit (a transaction: you pay its gas). Then you sign the payment itself.",
+        ]
+      : []),
+    ...(pay.jpy
+      ? ["   JPYC payments count against their own limits in yen (per payment and per 24 hours), apart from the dollar limits."]
+      : []),
     ...(family === "solana" ? ["   On a phone, open the Phantom app link instead, to sign in the Phantom app."] : []),
     '3. Come back here and say "approved". Claude then fetches the result and shows you the data.',
     `   The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so come back soon.`,

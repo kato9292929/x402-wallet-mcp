@@ -5,6 +5,8 @@ import { parseUsdToMicros } from "./chains.js";
 export const DEFAULT_CONFIG = {
     perCallMaxUsd: "0.10",
     perSessionMaxUsd: "1.00",
+    perCallMaxJpy: "15",
+    perSessionMaxJpy: "150",
     allowedHosts: [],
     network: "testnet",
     probeMode: "block",
@@ -43,6 +45,8 @@ export function validateConfig(raw) {
     const cfg = {
         perCallMaxUsd: String(r.perCallMaxUsd ?? DEFAULT_CONFIG.perCallMaxUsd),
         perSessionMaxUsd: String(r.perSessionMaxUsd ?? DEFAULT_CONFIG.perSessionMaxUsd),
+        perCallMaxJpy: String(r.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy),
+        perSessionMaxJpy: String(r.perSessionMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy),
         allowedHosts: (r.allowedHosts ?? DEFAULT_CONFIG.allowedHosts),
         network: (r.network ?? DEFAULT_CONFIG.network),
         probeMode: mode(r.probeMode, "probeMode", DEFAULT_CONFIG.probeMode),
@@ -52,6 +56,8 @@ export function validateConfig(raw) {
     };
     parseUsdToMicros(cfg.perCallMaxUsd);
     parseUsdToMicros(cfg.perSessionMaxUsd);
+    parseUsdToMicros(cfg.perCallMaxJpy);
+    parseUsdToMicros(cfg.perSessionMaxJpy);
     if (!Array.isArray(cfg.allowedHosts) || cfg.allowedHosts.some((h) => typeof h !== "string")) {
         throw new Error("allowedHosts must be an array of host names");
     }
@@ -72,6 +78,8 @@ export function validateConfig(raw) {
 export const ENV_KEYS = {
     perCallMaxUsd: "X402_PER_CALL_MAX_USD",
     perSessionMaxUsd: "X402_PER_SESSION_MAX_USD",
+    perCallMaxJpy: "X402_PER_CALL_MAX_JPY",
+    perSessionMaxJpy: "X402_PER_SESSION_MAX_JPY",
     allowedHosts: "X402_ALLOWED_HOSTS",
     network: "X402_NETWORK",
     probeMode: "X402_PROBE_MODE",

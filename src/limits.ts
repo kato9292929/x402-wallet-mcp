@@ -1,4 +1,4 @@
-import { formatMicros, parseUsdToMicros } from "./chains.js";
+import { formatMicros, parseUsdToMicros, type Currency } from "./chains.js";
 import type { SpendConfig } from "./config.js";
 
 export class SpendLimitError extends Error {
@@ -16,15 +16,23 @@ export class SpendLimitError extends Error {
  * at zero each time the MCP server process starts.
  */
 export class SpendGuard {
-  private spentMicros: bigint;
+  /** Spent per currency, in micro-units (micro-USD, micro-JPY). */
+  private spent: Record<Currency, bigint>;
 
-  /** `alreadySpentMicros`: what has been spent before this guard started (the remote server's 24-hour total). */
-  constructor(alreadySpentMicros = 0n) {
-    this.spentMicros = alreadySpentMicros;
+  /**
+   * `alreadySpentMicros`: what has been spent before this guard started (the remote server's 24-hour total), in
+   * micro-USD; `alreadySpentJpyMicros` the same for JPY assets. The currencies are counted apart and never converted.
+   */
+  constructor(alreadySpentMicros = 0n, alreadySpentJpyMicros = 0n) {
+    this.spent = { USD: alreadySpentMicros, JPY: alreadySpentJpyMicros };
   }
 
   get sessionSpentMicros(): bigint {
-    return this.spentMicros;
+    return this.spent.USD;
+  }
+
+  spentIn(currency: Currency): bigint {
+    return this.spent[currency];
   }
 
   checkHost(cfg: SpendConfig, url: string): void {
@@ -39,30 +47,35 @@ export class SpendGuard {
     }
   }
 
-  /** Throws if paying `micros` would break the per-call or per-session limit. */
-  checkAmount(cfg: SpendConfig, micros: bigint): void {
-    const perCall = parseUsdToMicros(cfg.perCallMaxUsd);
-    const perSession = parseUsdToMicros(cfg.perSessionMaxUsd);
+  /**
+   * Throws if paying `micros` of `currency` would break that currency's per-call or per-session limit. USD assets
+   * (USDC, USDT) count against the USD limits, JPY assets (JPYC) against the JPY limits.
+   */
+  checkAmount(cfg: SpendConfig, micros: bigint, currency: Currency = "USD"): void {
+    const jpy = currency === "JPY";
+    const perCall = parseUsdToMicros(jpy ? cfg.perCallMaxJpy : cfg.perCallMaxUsd);
+    const perSession = parseUsdToMicros(jpy ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
+    const price = jpy ? `${formatMicros(micros)} JPYC` : `$${formatMicros(micros)}`;
     // Messages carry the price only: limit, spend and balance values never leave the server.
     if (micros > perCall) {
-      throw new SpendLimitError(`Price $${formatMicros(micros)} exceeds the per-call limit. Payment was not made.`, "PER_CALL_LIMIT");
+      throw new SpendLimitError(`Price ${price} exceeds the per-call limit${jpy ? " for JPY assets" : ""}. Payment was not made.`, "PER_CALL_LIMIT");
     }
-    if (this.spentMicros + micros > perSession) {
+    if (this.spent[currency] + micros > perSession) {
       throw new SpendLimitError(
-        `Price $${formatMicros(micros)} would exceed the per-session limit. Payment was not made.`,
+        `Price ${price} would exceed the per-session limit${jpy ? " for JPY assets" : ""}. Payment was not made.`,
         "PER_SESSION_LIMIT",
       );
     }
   }
 
-  record(micros: bigint): void {
-    this.spentMicros += micros;
+  record(micros: bigint, currency: Currency = "USD"): void {
+    this.spent[currency] += micros;
   }
 
   /** Undo a reservation when the seller rejected the payment (nothing settled). */
-  release(micros: bigint): void {
-    this.spentMicros -= micros;
-    if (this.spentMicros < 0n) this.spentMicros = 0n;
+  release(micros: bigint, currency: Currency = "USD"): void {
+    this.spent[currency] -= micros;
+    if (this.spent[currency] < 0n) this.spent[currency] = 0n;
   }
 
   /** What the agent may see about the limits: that they exist, not their values. */

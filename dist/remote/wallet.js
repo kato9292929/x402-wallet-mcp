@@ -1,5 +1,5 @@
 import { onchainUsdcBalance, testnetFundingNotes } from "../balance.js";
-import { BASE, BASE_SEPOLIA, CHAINS, SOLANA, SOLANA_DEVNET } from "../chains.js";
+import { BASE, BASE_SEPOLIA, CHAINS, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
 import { ProviderConfigError, assertChain } from "../providers/types.js";
 /**
  * The owner's own wallets, known only by their public addresses from the connection URL.
@@ -12,11 +12,12 @@ export class AddressWallet {
         this.p = p;
     }
     /**
-     * Base and Solana for the network mode, with or without addresses in the URL: for a chain with no
-     * address, the user connects the wallet on the approval page (Phantom for Solana, Rabby / MetaMask for Base).
+     * Solana, Base and Polygon for the network mode (Polygon on mainnet only), with or without addresses in the URL:
+     * for a chain with no address, the user connects the wallet on the approval page (Phantom for Solana, Rabby /
+     * MetaMask for Base and Polygon). The `base` address in the URL is the EVM address, used on Polygon too.
      */
     chains() {
-        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE];
+        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON];
     }
     /**
      * Order of preference when a seller takes several chains at the same price: chains whose address is

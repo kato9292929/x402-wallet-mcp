@@ -37,15 +37,16 @@ async function registerTools(server, params, origin, d) {
         title: "Request an x402 payment (approval link)",
         description: "Use to buy one response from a paid API once the endpoint is known (to go from a description of the data to a link in one call, use " +
             "buy_data). Starts a payment for the x402 API and returns an approval link. Nothing is paid until the user opens the link and signs in " +
-            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base). First it runs every pre-payment check: the owner's per-payment and 24-hour " +
-            "limits, the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
+            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base and Polygon). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon) " +
+            "and JPYC (Polygon). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
+            "apart, JPYC in yen), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
             "facilitator known to refuse Phantom-signed transactions (facilitator_incompatible) and whether the seller's Solana address can " +
             "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
             "user (what happened, whose side, what to do next) and no link. When the checks pass it returns approve_url, payment.chain and " +
             "payment.sign_with (the wallet to sign in), phantom_app_url for Solana (to approve on a phone in the Phantom app), request_id, " +
             "expires_at (5 minutes) and show_user: text for the user (how to pay, that the result is kept 30 minutes, and the notice with the " +
             "terms link), to show as is, translated into the user's language. " +
-            "Any connection pays on Solana and Base. Show approve_url to the user as a link, then call get_x402_result with request_id " +
+            "Any connection pays on Solana, Base and Polygon. Show approve_url to the user as a link, then call get_x402_result with request_id " +
             "after the user says they approved. This tool moves no money itself: the payment happens only when the user signs the approval link in their own wallet.",
         inputSchema: {
             ...requestShape,
@@ -54,13 +55,22 @@ async function registerTools(server, params, origin, d) {
                 .optional()
                 .describe("Default false. true pays even through a Solana facilitator known to refuse Phantom-signed transactions (for testing it)."),
             network: z
-                .enum(["base", "solana"])
+                .enum(["base", "solana", "polygon"])
                 .optional()
                 .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
+            asset: z
+                .enum(["USDC", "USDT", "JPYC"])
+                .optional()
+                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\"). Omit for USDC first; USDT or JPYC is used without it only when the seller takes nothing else"),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    }, async ({ allow_incompatible_facilitator, network, ...args }) => run(async () => {
-        const input = { ...args, ...(allow_incompatible_facilitator ? { allowIncompatibleFacilitator: true } : {}), ...(network ? { network } : {}) };
+    }, async ({ allow_incompatible_facilitator, network, asset, ...args }) => run(async () => {
+        const input = {
+            ...args,
+            ...(allow_incompatible_facilitator ? { allowIncompatibleFacilitator: true } : {}),
+            ...(network ? { network } : {}),
+            ...(asset ? { asset } : {}),
+        };
         const r = await requestPayment(params, input, origin, d);
         if (r?.status === "blocked")
             throw new ResultError(r);
@@ -69,8 +79,8 @@ async function registerTools(server, params, origin, d) {
     register("buy_data", {
         title: "Buy data from a paid API (approval link)",
         description: "Use when the user wants data from a paid API and names the provider or the kind of data (e.g. \"nansen smart money netflow\", " +
-            "\"btc price\", \"sec filings aapl\"). Pass the input from the user's request in body / query_params (the token, ticker, address, chain " +
-            "or period they named). In one call it searches the Bazaar, picks the best-matching endpoint this connection can pay within the " +
+            "\"btc price\", \"sec filings aapl\", \"japan food inflation index\"). Pass the input from the user's request in body / query_params / " +
+            "path_params (the token, ticker, address, chain or period they named). When the user asks to pay in JPYC or USDT, set asset. In one call it searches the Bazaar, picks the best-matching endpoint this connection can pay within the " +
             "per-payment limit (and max_price_usd), skipping sellers whose latest Seller Probe purchase failed or was refused, runs every " +
             "pre-payment check of request_x402_payment and returns the same approval link and show_user, with which endpoint was chosen, its " +
             "price and the input used (chosen). If the endpoint requires input the request does not give, it prepares nothing and returns " +
@@ -90,11 +100,19 @@ async function registerTools(server, params, origin, d) {
                 .optional()
                 .describe("Request body built from the user's request (e.g. the token or address they asked about). Omit to use the Bazaar's example"),
             query_params: z.record(z.string(), z.string()).optional().describe('Query parameters from the user\'s request, e.g. {"ticker": "AAPL"}'),
+            path_params: z
+                .record(z.string(), z.string())
+                .optional()
+                .describe('Values for path parameters of the endpoint, e.g. {"ticker": "6339"} for /osd/catalyst/{ticker}'),
             max_price_usd: z.string().optional().describe('Highest price per request to consider, e.g. "0.02" (never above the owner\'s limit)'),
             network: z
-                .enum(["base", "solana"])
+                .enum(["base", "solana", "polygon"])
                 .optional()
                 .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
+            asset: z
+                .enum(["USDC", "USDT", "JPYC"])
+                .optional()
+                .describe("Pay in this asset only, when the user asks for it (e.g. \"pay in JPYC\"). Omit for USDC first; USDT or JPYC is used without it only when the seller takes nothing else"),
             use_example: z
                 .boolean()
                 .optional()

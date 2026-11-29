@@ -4,7 +4,8 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { ExactSvmScheme } from "@x402/svm/exact/client";
 import { address as solAddress, getAddressEncoder, getProgramDerivedAddress, getBase58Encoder, getCompiledTransactionMessageDecoder, getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, } from "@solana/kit";
 import { getAddress, getTypesForEIP712Domain, recoverTypedDataAddress, serializeTypedData } from "viem";
-import { CHAINS, formatMicros, parseUsdToMicros } from "../chains.js";
+import { CHAINS, NETWORK_NAMES, formatMicros, parseUsdToMicros, supportedAssetsText } from "../chains.js";
+import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords } from "../buy.js";
 import { lookupProbe } from "../safe/probe.js";
 import { SUCCESS_TTL_MS, verifiedFamily } from "../safe/known.js";
@@ -67,13 +68,14 @@ export class FlowError extends Error {
     }
 }
 // ------------------------------------------------------------------ shared pieces
-async function spent24h(store, addr, now = Date.now()) {
+/** What `addr` paid in the last 24 hours in `currency` (micro-units). Entries without a currency are USD. */
+async function spent24h(store, addr, currency = "USD", now = Date.now()) {
     const list = (await store.get(K.spent(addr))) ?? [];
-    return list.filter((e) => now - e.t < DAY_S * 1000).reduce((a, e) => a + BigInt(e.m), 0n);
+    return list.filter((e) => now - e.t < DAY_S * 1000 && (e.c ?? "USD") === currency).reduce((a, e) => a + BigInt(e.m), 0n);
 }
-async function addSpent(store, addr, micros, now = Date.now()) {
+async function addSpent(store, addr, micros, currency = "USD", now = Date.now()) {
     const list = ((await store.get(K.spent(addr))) ?? []).filter((e) => now - e.t < DAY_S * 1000);
-    list.push({ t: now, m: micros.toString() });
+    list.push({ t: now, m: micros.toString(), ...(currency === "USD" ? {} : { c: currency }) });
     await store.set(K.spent(addr), list, DAY_S);
 }
 function netFailuresIn(store) {
@@ -92,13 +94,20 @@ const log = async (entry) => {
 /** A requester with the shared checks, set up for this owner (limits from the URL, 24-hour total from the store). */
 export async function requesterFor(params, deps) {
     const wallet = new AddressWallet(params);
-    let spent = 0n;
+    // One address can pay on several chains (the EVM address on Base and Polygon): count each address once.
+    const addrs = new Set();
     for (const c of wallet.chains())
         if (wallet.knows(c))
-            spent += await spent24h(deps.store, await wallet.address(c));
+            addrs.add(await wallet.address(c));
+    let usd = 0n;
+    let jpy = 0n;
+    for (const a of addrs) {
+        usd += await spent24h(deps.store, a, "USD");
+        jpy += await spent24h(deps.store, a, "JPY");
+    }
     return new X402Requester({
         provider: wallet,
-        guard: new SpendGuard(spent),
+        guard: new SpendGuard(usd, jpy),
         fetch: deps.fetch,
         loadConfig: async () => configFor(params),
         log,
@@ -138,9 +147,13 @@ export async function requestPayment(params, input, origin, deps) {
     if (prep.kind === "result")
         return prep.result;
     const sel = prep.selected;
-    if (sel.scheme !== "exact" || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined) {
-        throw new PaymentError("This seller's payment option cannot be paid with an approval link (only USDC `exact` payments are supported).");
+    if (sel.scheme !== "exact" || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined || !sel.assetInfo) {
+        const chain = CHAINS[sel.network];
+        throw new PaymentError(`This seller's payment option (${sel.scheme} ${sel.asset ?? "?"} on ${chain?.name ?? sel.network}) cannot be paid with an approval link: ` +
+            `only the \`exact\` scheme in a listed asset is paid (${supportedAssetsText()}).`);
     }
+    const symbol = sel.assetInfo.symbol;
+    const price = `${formatMicros(sel.priceMicros)} ${symbol}`;
     const wallet = new AddressWallet(params);
     const payer = wallet.knows(sel.network) ? await wallet.address(sel.network) : "";
     // Links are counted per wallet address (when the URL has one), per connection (MCP session or IP), per IP
@@ -177,6 +190,8 @@ export async function requestPayment(params, input, origin, deps) {
         countKey,
         countKeys: buckets.map((b) => b.key),
         priceUsd: formatMicros(sel.priceMicros),
+        price,
+        symbol,
         createdAt: now,
         expiresAt: now + PENDING_TTL_S * 1000,
         state: "pending",
@@ -200,15 +215,22 @@ export async function requestPayment(params, input, origin, deps) {
             network: sel.network,
             chain: CHAINS[sel.network]?.name,
             sign_with: signWith,
-            priceUsd: rec.priceUsd,
+            asset: symbol,
+            price,
+            priceUsd: sel.currency === "USD" ? rec.priceUsd : undefined,
             payTo: sel.payTo,
             payer: payer || `the ${signWith} wallet the user connects on the approval page`,
         },
         probe: prep.probeOut,
         price_check: prep.priceCheck,
         warnings: prep.warnings.length ? prep.warnings : undefined,
-        show_user: showUserForApproval(solana ? "solana" : "evm"),
-        next_step: `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is paid on ${CHAINS[sel.network]?.name} and signed in ${signWith}. ` +
+        show_user: showUserForApproval(solana ? "solana" : "evm", {
+            asset: symbol,
+            chain: CHAINS[sel.network]?.name,
+            jpy: sel.currency === "JPY",
+            permit2: sel.assetInfo.transfer === "permit2",
+        }),
+        next_step: `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is ${price} on ${CHAINS[sel.network]?.name}, signed in ${signWith}. ` +
             (solana
                 ? "Show the user approve_url as a link (and phantom_app_url for approving on a phone in the Phantom app). "
                 : "Show the user approve_url as a link to open in a browser with Rabby or MetaMask. ") +
@@ -224,12 +246,20 @@ export async function requestPayment(params, input, origin, deps) {
  * candidates are returned. Money moves only when the user signs the approval link, as with request_x402_payment.
  */
 export async function buyData(params, args, origin, deps) {
+    // "JPYCで…" / "pay in USDT": a request that names the asset pays in it, as if asset were set.
+    if (!args.asset) {
+        const named = /jpyc/i.test(args.query) ? "JPYC" : /usdt/i.test(args.query) ? "USDT" : undefined;
+        if (named)
+            args = { ...args, asset: named };
+    }
     const perCall = parseUsdToMicros(params.perCallMaxUsd);
     const asked = args.max_price_usd ? parseUsdToMicros(args.max_price_usd) : perCall;
     const cap = asked < perCall ? asked : perCall;
-    const family = args.network === "base" ? "evm" : args.network === "solana" ? "solana" : undefined;
-    const networks = new AddressWallet(params).preferredChains().filter((c) => !family || CHAINS[c]?.family === family);
-    const found = await findCandidates(args, networks, cap, deps.fetch);
+    // JPY assets have their own per-payment limit (max_price_usd does not apply to them: no exchange rate is used).
+    const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy) };
+    const named = args.network ? NETWORK_NAMES[args.network] : undefined;
+    const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
+    const found = await findCandidates(args, networks, caps, deps.fetch);
     // Equally good matches are told apart by the sellers' records: paid through AgentPay402 before, then calls in the
     // last 30 days, then Seller Probe's score.
     const learned = (await deps.store.get(K.successes())) ?? [];
@@ -240,7 +270,8 @@ export async function buyData(params, args, origin, deps) {
             status: "no_match",
             paid: false,
             query: args.query,
-            message: `No paid API in the Bazaar matched "${args.query}" within $${formatMicros(cap)} per request on a network this connection pays.`,
+            message: `No paid API in the Bazaar matched "${args.query}" within $${formatMicros(cap)} (or the JPYC limit) per request ` +
+                `${args.asset ? `in ${args.asset} ` : ""}on a network this connection pays.`,
             next_step: "Nothing was prepared. Try list_bazaar_resources with other words (the provider's name or the kind of data), or ask the user.",
         };
     }
@@ -258,7 +289,7 @@ export async function buyData(params, args, origin, deps) {
     const choice = requestFor(pick, args);
     // Input is never filled silently. Nothing is prepared while required input is missing, or while the request names
     // something specific (e.g. "MSFT") that the endpoint does not cover and that no input carries yet.
-    const gaveInput = args.body !== undefined || args.query_params !== undefined;
+    const gaveInput = args.body !== undefined || args.query_params !== undefined || args.path_params !== undefined;
     const specific = gaveInput ? [] : unmatchedWords(args.query, pick.item);
     if (choice.needs.length || (specific.length && choice.optional.length)) {
         const fields = [...choice.needs, ...(choice.needs.length ? [] : choice.optional)];
@@ -280,7 +311,13 @@ export async function buyData(params, args, origin, deps) {
                 "values are only the API's sample: call buy_data with use_example: true only if the user agrees to them.",
         };
     }
-    const r = await requestPayment(params, { url: choice.url, method: choice.method, body: choice.body, ...(args.network ? { network: args.network } : {}) }, origin, deps);
+    const r = await requestPayment(params, {
+        url: choice.url,
+        method: choice.method,
+        body: choice.body,
+        ...(args.network ? { network: args.network } : {}),
+        ...(args.asset ? { asset: args.asset } : {}),
+    }, origin, deps);
     // Input the user did not give came from the API's example: the user sees those conditions before signing.
     const conditions = r.status === "awaiting_approval" ? exampleConditions(choice) : null;
     if (conditions) {
@@ -295,7 +332,7 @@ export async function buyData(params, args, origin, deps) {
         // The network and price actually asked for (the 402 may choose another of the seller's options than the Bazaar's cheapest).
         chosen: {
             ...describeCandidate(pick),
-            ...(r.payment ? { network: r.payment.network, price_usd: r.payment.priceUsd } : {}),
+            ...(r.payment ? { network: r.payment.network, price_usd: r.payment.priceUsd, price: r.payment.price } : {}),
             url: choice.url,
             input_used: choice.input_used,
         },
@@ -384,7 +421,14 @@ async function buildUnsigned(prep, payer) {
             },
         }));
     }
-    const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [sel.raw] });
+    // EIP-3009: a seller that leaves out the token's EIP-712 domain gets the one read on chain (CHAINS). A domain the
+    // seller gives is kept as is: the payload echoes the seller's terms, which must match them.
+    let raw = sel.raw;
+    const extra = (raw.extra ?? {});
+    if (family === "evm" && sel.assetInfo?.eip712 && (extra.name === undefined || extra.version === undefined)) {
+        raw = { ...raw, extra: { ...sel.assetInfo.eip712, ...extra } };
+    }
+    const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] });
     return { family, payload, messageBytes, typedData };
 }
 /** The wallet that will pay: fixed by the connection URL, or the one the user connected on the page. */
@@ -448,8 +492,17 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         }, deps);
         throw new FlowError("The seller's terms changed from what is shown. Nothing was paid.", 409);
     }
+    let approval;
+    if (sel.assetInfo?.transfer === "permit2") {
+        const need = await permit2Approval(rec, sel.network, sel.asset, BigInt(sel.amount), sel.assetInfo.decimals, sel.currency ?? "USD");
+        if (need.blocked) {
+            await finishWith(rec, { url: rec.input.url, status: "blocked", blocked_reason: "permit2_approval_over_limit", paid: false, message: need.blocked }, deps);
+            throw new FlowError(need.blocked, 409);
+        }
+        approval = need.approval;
+    }
     const built = await buildUnsigned(prep, rec.payer);
-    const record = { family: built.family, prep: toJson(prep), payload: toJson(built.payload), builtAt: Date.now() };
+    const record = { family: built.family, prep: toJson(prep), payload: toJson(built.payload), builtAt: Date.now(), ...(approval ? { approval } : {}) };
     let forPage;
     if (built.family === "solana") {
         if (!built.messageBytes)
@@ -463,6 +516,7 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         record.typedData = toJson(built.typedData);
         forPage = {
             family: "evm",
+            ...(approval ? { approval } : {}),
             typedData: serializeTypedData({
                 ...built.typedData,
                 types: { EIP712Domain: getTypesForEIP712Domain({ domain: built.typedData.domain }), ...built.typedData.types },
@@ -473,6 +527,36 @@ export async function buildPayment(id, token, deps, payerFromPage) {
     const remaining = Math.max(BUILD_TTL_S, Math.ceil((rec.expiresAt - Date.now()) / 1000));
     await deps.store.set(K.pending(id), { ...rec, state: "signing" }, remaining);
     return payToChanged ? { ...forPage, payTo: rec.payTo, payto_changed: payToChanged } : forPage;
+}
+/** Permit2's canonical address (the same on every EVM chain). */
+export const PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+/**
+ * Permit2 payments need the token approved to Permit2 once. When the payer's allowance is short, the approval
+ * page first asks the wallet to send approve(Permit2, amount), paid in gas by the user: the amount is the payer's
+ * 24-hour limit for the asset's currency, never unlimited. A seller's gas sponsoring (eip2612GasSponsoring) is not
+ * used: USDT0 on Polygon, the only Permit2 asset listed, signs permits with a non-standard EIP-712 domain (salt
+ * form), which the sponsoring flow does not build.
+ */
+export async function permit2Approval(rec, network, token, amount, decimals, currency, read = async (n, call) => (await rpcCall(n, "eth_call", [call, "latest"], { attempts: 2, timeoutMs: 8000 })).result) {
+    const owner = rec.payer.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    const spender = PERMIT2_ADDRESS.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    let allowance;
+    try {
+        allowance = BigInt(await read(network, { to: token, data: `0xdd62ed3e${owner}${spender}` }));
+    }
+    catch {
+        throw new FlowError("Could not read the token's Permit2 allowance (RPC unavailable). Nothing was paid. Press again.", 503);
+    }
+    if (allowance >= amount)
+        return {};
+    const cfg = configFor(rec.params);
+    const dailyMicros = parseUsdToMicros(currency === "JPY" ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
+    const cap = decimals >= 6 ? dailyMicros * 10n ** BigInt(decimals - 6) : dailyMicros / 10n ** BigInt(6 - decimals);
+    if (amount > cap) {
+        return { blocked: "This payment needs a Permit2 approval larger than your 24-hour limit, so it was not prepared. Nothing was paid." };
+    }
+    const data = `0x095ea7b3${spender}${cap.toString(16).padStart(64, "0")}`;
+    return { approval: { to: token, data, amount: cap.toString() } };
 }
 function ed25519Key(addr) {
     return createPublicKey({
@@ -727,6 +811,7 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
         rec,
         payerKey: payerKey ? toJson(payerKey) : null,
         priceMicros: String(prep.selected.priceMicros ?? 0n),
+        currency: prep.selected.currency ?? "USD",
         sentAt,
         landBy: landDeadline(b, payment),
     };
@@ -769,7 +854,7 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
         };
     }
     if (result.paid !== false)
-        await addSpent(deps.store, rec.payer, BigInt(prep.selected.priceMicros ?? 0n));
+        await addSpent(deps.store, rec.payer, BigInt(prep.selected.priceMicros ?? 0n), prep.selected.currency ?? "USD");
     await finishWith(rec, result, deps);
     return {
         status: result.status,
@@ -816,7 +901,7 @@ async function resolveSent(id, deps, now = false) {
         const base = { url: s.rec.input.url, ...s.diagnostics };
         if (!s.payerKey) {
             const result = { ...base, status: "not_delivered", paid: null, settlement: "unknown", message: "The seller did not answer and the payment could not be looked up on chain. It was not re-sent and is counted as spent." };
-            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros));
+            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros), s.currency ?? "USD");
             await finishWith(s.rec, result, deps);
             return result;
         }
@@ -826,7 +911,7 @@ async function resolveSent(id, deps, now = false) {
         if (chain.settlement === "verified") {
             const tx = chain.tx ? { network: s.rec.network, tx: chain.tx, explorer: CHAINS[s.rec.network]?.explorerTx(chain.tx) } : null;
             const result = { ...base, status: "not_delivered", paid: true, settlement: "verified", tx, message: "The seller did not answer, but the transfer is on chain: paid and not delivered." };
-            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros));
+            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros), s.currency ?? "USD");
             await finishWith(s.rec, result, deps);
             return result;
         }

@@ -1,4 +1,4 @@
-import { isTestnet, type NetworkMode } from "../chains.js";
+import { chainInfo, isTestnet, type NetworkMode } from "../chains.js";
 import type { Requirement } from "./parse.js";
 
 export const NVM_SCHEME = "nvm:erc4337";
@@ -28,6 +28,11 @@ export interface SelectionContext {
    * through comes first. Set only when a browser wallet signs.
    */
   networkRank?: (r: Requirement) => number;
+  /**
+   * The asset the user asked to pay in (USDC, USDT or JPYC). Only options in that asset are payable. Without it,
+   * USDC is chosen first; USDT and JPYC only when the seller offers nothing else this wallet can pay.
+   */
+  asset?: string;
 }
 
 /** sandbox-type keys pay testnets only, live-type keys mainnets only. */
@@ -91,12 +96,28 @@ export function evaluate(accepts: Requirement[], ctx: SelectionContext): Candida
       if (!ctx.walletChains.includes(r.network)) {
         return { requirement: r, usable: false, reason: `the active wallet cannot sign on ${r.network}` };
       }
-      if (r.priceMicros === undefined) {
+      const chain = chainInfo(r.network);
+      if (r.priceMicros === undefined || !r.assetInfo) {
         return {
           requirement: r,
           usable: false,
-          reason: `asset ${r.asset} on ${r.network} is not a known USD stablecoin, so it cannot be checked against the USD limits`,
+          reason:
+            `asset ${r.asset} on ${chain?.name ?? r.network} is not supported: this server pays only ` +
+            `${chain?.assets.map((a) => a.tokenSymbol ?? a.symbol).join(", ") || "nothing"} on ${chain?.name ?? r.network}`,
         };
+      }
+      if (ctx.asset && r.assetInfo.symbol !== ctx.asset.toUpperCase()) {
+        return { requirement: r, usable: false, reason: `the user asked to pay in ${ctx.asset.toUpperCase()}, and this option is ${r.assetInfo.symbol}` };
+      }
+      if (chain?.family === "evm") {
+        const asked = typeof r.extra?.assetTransferMethod === "string" ? r.extra.assetTransferMethod : "eip3009";
+        if (asked !== r.assetInfo.transfer) {
+          return {
+            requirement: r,
+            usable: false,
+            reason: `${r.assetInfo.tokenSymbol ?? r.assetInfo.symbol} on ${chain.name} is paid with ${r.assetInfo.transfer}, but the seller asks for ${asked}`,
+          };
+        }
       }
       const feePayer = r.network.startsWith("solana:") && typeof r.extra?.feePayer === "string" ? r.extra.feePayer : undefined;
       const why = feePayer ? ctx.avoidFeePayers?.[feePayer] : undefined;
@@ -128,14 +149,19 @@ export function selectRequirement(accepts: Requirement[], ctx: SelectionContext)
     const pa = ctx.priority.indexOf(a.scheme);
     const pb = ctx.priority.indexOf(b.scheme);
     if (pa !== pb) return pa - pb;
+    // USDC before USDT / JPYC unless the user named the asset (then only that asset is usable).
+    const aa = a.assetInfo && a.assetInfo.symbol !== "USDC" ? 1 : 0;
+    const ab = b.assetInfo && b.assetInfo.symbol !== "USDC" ? 1 : 0;
+    if (aa !== ab) return aa - ab;
     if (ctx.networkRank) {
       const na = ctx.networkRank(a);
       const nb = ctx.networkRank(b);
       if (na !== nb) return na - nb;
     }
+    // Prices are compared only within one currency: no exchange rate is applied.
     const ca = a.priceMicros ?? 0n;
     const cb = b.priceMicros ?? 0n;
-    if (ca !== cb) return ca < cb ? -1 : 1;
+    if ((a.currency ?? "USD") === (b.currency ?? "USD") && ca !== cb) return ca < cb ? -1 : 1;
     const rank = (n: string) => {
       const i = ctx.preferNetworks?.indexOf(n) ?? -1;
       return i < 0 ? Number.MAX_SAFE_INTEGER : i;

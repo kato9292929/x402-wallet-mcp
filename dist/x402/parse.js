@@ -1,4 +1,4 @@
-import { atomicToMicros, chainInfo, formatMicros, knownUsdAsset, normalizeNetwork } from "../chains.js";
+import { atomicToMicros, chainInfo, formatMicros, knownAsset, normalizeNetwork } from "../chains.js";
 function decodeBase64Json(value) {
     return JSON.parse(Buffer.from(value.trim(), "base64").toString("utf8"));
 }
@@ -27,9 +27,12 @@ function normalizeRequirement(raw, index, version) {
     if (agentId !== undefined)
         req.agentId = String(agentId);
     if (amount && asset && /^\d+$/.test(amount)) {
-        const known = knownUsdAsset(network, asset);
-        if (known)
+        const known = knownAsset(network, asset);
+        if (known) {
             req.priceMicros = atomicToMicros(BigInt(amount), known.decimals);
+            req.currency = known.currency;
+            req.assetInfo = known;
+        }
     }
     return req;
 }
@@ -102,10 +105,11 @@ export function describeRequirement(r) {
         network: r.network,
         chain: chain?.name,
         testnet: chain?.testnet,
-        priceUsd: r.priceMicros !== undefined ? formatMicros(r.priceMicros) : undefined,
+        priceUsd: r.priceMicros !== undefined && r.currency === "USD" ? formatMicros(r.priceMicros) : undefined,
+        price: r.priceMicros !== undefined && r.assetInfo ? `${formatMicros(r.priceMicros)} ${r.assetInfo.symbol}` : undefined,
         amount: r.amount,
         asset: r.asset,
-        assetSymbol: r.asset && knownUsdAsset(r.network, r.asset)?.symbol,
+        assetSymbol: r.assetInfo?.symbol,
         payTo: r.payTo,
         maxTimeoutSeconds: r.maxTimeoutSeconds,
         planId: r.planId,

@@ -1,4 +1,4 @@
-import { atomicToMicros, chainInfo, formatMicros, knownUsdAsset, normalizeNetwork } from "../chains.js";
+import { atomicToMicros, chainInfo, formatMicros, knownAsset, normalizeNetwork, type AssetInfo, type Currency } from "../chains.js";
 
 /** A single entry of `accepts`, normalized across x402 v1 / v2 / Nevermined. */
 export interface Requirement {
@@ -13,8 +13,15 @@ export interface Requirement {
   /** Present for Nevermined schemes. */
   planId?: string;
   agentId?: string;
-  /** USD price in micro-USD when the asset is a known stablecoin. */
+  /**
+   * Price in micro-units of the asset's currency (micro-USD for USDC / USDT, micro-JPY for JPYC) when the asset
+   * is listed in CHAINS. Compare it only with limits of the same `currency`.
+   */
   priceMicros?: bigint;
+  /** Currency of priceMicros. */
+  currency?: Currency;
+  /** The listed asset this requirement pays in. */
+  assetInfo?: AssetInfo;
   /** The untouched entry from the seller, passed back when paying. */
   raw: Record<string, unknown>;
 }
@@ -57,8 +64,12 @@ function normalizeRequirement(raw: Record<string, unknown>, index: number, versi
   if (agentId !== undefined) req.agentId = String(agentId);
 
   if (amount && asset && /^\d+$/.test(amount)) {
-    const known = knownUsdAsset(network, asset);
-    if (known) req.priceMicros = atomicToMicros(BigInt(amount), known.decimals);
+    const known = knownAsset(network, asset);
+    if (known) {
+      req.priceMicros = atomicToMicros(BigInt(amount), known.decimals);
+      req.currency = known.currency;
+      req.assetInfo = known;
+    }
   }
   return req;
 }
@@ -134,10 +145,11 @@ export function describeRequirement(r: Requirement) {
     network: r.network,
     chain: chain?.name,
     testnet: chain?.testnet,
-    priceUsd: r.priceMicros !== undefined ? formatMicros(r.priceMicros) : undefined,
+    priceUsd: r.priceMicros !== undefined && r.currency === "USD" ? formatMicros(r.priceMicros) : undefined,
+    price: r.priceMicros !== undefined && r.assetInfo ? `${formatMicros(r.priceMicros)} ${r.assetInfo.symbol}` : undefined,
     amount: r.amount,
     asset: r.asset,
-    assetSymbol: r.asset && knownUsdAsset(r.network, r.asset)?.symbol,
+    assetSymbol: r.assetInfo?.symbol,
     payTo: r.payTo,
     maxTimeoutSeconds: r.maxTimeoutSeconds,
     planId: r.planId,

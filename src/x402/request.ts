@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
 import { bazaarListedAmount } from "../bazaar.js";
-import { chainInfo, formatMicros } from "../chains.js";
+import { NETWORK_NAMES, chainInfo, formatMicros, networkName } from "../chains.js";
 import { configDir, loadConfig, paymentLogPath, schemePriority, type SpendConfig } from "../config.js";
 import { SpendGuard, SpendLimitError } from "../limits.js";
 import { NeverminedPayer, neverminedConfigured, neverminedEnvironment } from "../nevermined.js";
@@ -69,8 +69,10 @@ export interface HttpRequestInput {
   body?: string | Record<string, unknown> | unknown[];
   /** Pay through a facilitator known to refuse browser-wallet (Phantom) transactions anyway (for testing). */
   allowIncompatibleFacilitator?: boolean;
-  /** Pay on this network only ("base" or "solana"); otherwise the network a payment is known to go through is chosen. */
-  network?: "base" | "solana";
+  /** Pay on this network only ("base", "solana" or "polygon"); otherwise the network a payment is known to go through is chosen. */
+  network?: "base" | "solana" | "polygon";
+  /** Pay in this asset only (USDC, USDT or JPYC); otherwise USDC is chosen first. */
+  asset?: "USDC" | "USDT" | "JPYC";
 }
 
 /** A signed exact-scheme payment: the headers to send and the payload they encode. */
@@ -276,14 +278,15 @@ export class X402Requester {
     cfg: SpendConfig,
     avoidNetworks: string[] = [],
     avoidFeePayers: Record<string, string> = {},
-    policy?: { networkRank?: (r: Requirement) => number; family?: "evm" | "solana" },
+    policy?: { networkRank?: (r: Requirement) => number; networks?: string[]; asset?: string },
   ): SelectionContext {
     const chains = this.deps.provider?.chains() ?? [];
     return {
       networkRank: policy?.networkRank,
       avoidFeePayers,
+      asset: policy?.asset,
       priority: schemePriority(),
-      walletChains: policy?.family ? chains.filter((c) => chainInfo(c)?.family === policy.family) : chains,
+      walletChains: policy?.networks ? chains.filter((c) => policy.networks!.includes(c)) : chains,
       preferNetworks: this.deps.provider?.preferredChains?.() ?? [],
       mode: cfg.network,
       nevermined: neverminedConfigured(),
@@ -302,9 +305,10 @@ export class X402Requester {
    * A seller's network that keeps failing (SELLER_NETWORK_AVOID) is not used. Key-holding wallets keep the price order.
    */
   async networkPolicy(host: string, input?: HttpRequestInput) {
-    const family = input?.network === "base" ? ("evm" as const) : input?.network === "solana" ? ("solana" as const) : undefined;
+    const networks = input?.network ? NETWORK_NAMES[input.network] : undefined;
+    const asset = input?.asset;
     const avoid = sellerNetworkAvoid(host);
-    if (this.deps.provider?.id !== "browser") return { family, avoidFamily: undefined, networkRank: undefined };
+    if (this.deps.provider?.id !== "browser") return { networks, asset, avoidFamily: undefined, networkRank: undefined };
     const learned = await this.successes();
     const h = host.toLowerCase().replace(/^www\./, "");
     const sameHost = (x: string) => {
@@ -316,13 +320,13 @@ export class X402Requester {
       const fam = chainInfo(r.network)?.family;
       const feePayer = typeof r.extra?.feePayer === "string" ? r.extra.feePayer : undefined;
       if (learned.some((s) => sameHost(s.host) && s.network === r.network)) return 0;
-      if (verified.has(fam === "evm" ? "base" : "solana")) return 0;
+      if (verified.has(networkName(r.network) ?? "base")) return 0;
       if (fam === "solana" && feePayer && learned.some((s) => s.feePayer === feePayer)) return 0;
       if (fam === "solana" && feePayer && KNOWN_GOOD_FEE_PAYERS[feePayer]) return 1;
       if (fam === "evm") return 2;
       return 3;
     };
-    return { family, avoidFamily: avoid?.family, networkRank };
+    return { networks, asset, avoidFamily: avoid?.family, networkRank };
   }
 
   /** Successful payments remembered in the last 30 days. */
@@ -505,7 +509,7 @@ export class X402Requester {
     if (selected?.priceMicros !== undefined) {
       try {
         this.deps.guard.checkHost(cfg, input.url);
-        this.deps.guard.checkAmount(cfg, selected.priceMicros);
+        this.deps.guard.checkAmount(cfg, selected.priceMicros, selected.currency);
         withinLimits = true;
       } catch (err) {
         withinLimits = false;
@@ -587,7 +591,7 @@ export class X402Requester {
     if (selected?.priceMicros !== undefined) {
       try {
         this.deps.guard.checkHost(cfg, input.url);
-        this.deps.guard.checkAmount(cfg, selected.priceMicros);
+        this.deps.guard.checkAmount(cfg, selected.priceMicros, selected.currency);
         within_limits = true;
       } catch (err) {
         within_limits = false;
@@ -777,17 +781,17 @@ export class X402Requester {
     let priceCheck: Record<string, unknown> | undefined;
     if (selected.scheme !== NVM_SCHEME) {
       if (selected.priceMicros === undefined) {
-        return done(this.blocked(input, "over_cap", "Price could not be converted to USD; refusing to pay.", { probe: probeOut }));
+        return done(this.blocked(input, "over_cap", "The price is not in an asset this server pays; refusing to pay.", { probe: probeOut }));
       }
       try {
-        this.deps.guard.checkAmount(cfg, selected.priceMicros);
+        this.deps.guard.checkAmount(cfg, selected.priceMicros, selected.currency);
       } catch (err) {
         return done(this.blocked(input, "over_cap", (err as Error).message, { code: (err as SpendLimitError).code, probe: probeOut }));
       }
       if (cfg.priceMismatch !== "off") {
         priceCheck = this.priceCheck(await this.bazaarPrice(input.url, selected.network), selected);
         if (priceCheck.matches === false) {
-          const msg = `The 402 asks ${selected.amount} but the Bazaar lists ${priceCheck.listed} (atomic USDC on ${selected.network}).`;
+          const msg = `The 402 asks ${selected.amount} but the Bazaar lists ${priceCheck.listed} (atomic ${selected.assetInfo?.symbol ?? "units"} on ${selected.network}).`;
           if (cfg.priceMismatch === "block") return done(this.blocked(input, "price_mismatch", `${msg} Payment was not made.`, { price_check: priceCheck, probe: probeOut }));
           warnings.push(msg);
         }
@@ -827,14 +831,15 @@ export class X402Requester {
       warnings.push(`Could not read the payer key from the signed payment (${(err as Error).message}); the chain cannot be checked.`);
     }
     const reserved = selected.priceMicros!;
-    this.deps.guard.record(reserved);
+    const currency = selected.currency ?? "USD";
+    this.deps.guard.record(reserved, currency);
     await this.log({
       time: new Date().toISOString(),
       kind: "attempt",
       url: input.url,
       provider: this.deps.provider?.id,
       network: selected.network,
-      priceUsd: formatMicros(reserved),
+      price: `${formatMicros(reserved)} ${selected.assetInfo?.symbol ?? "USDC"}`,
       payTo: selected.payTo,
       payer_key: payerKey ? { type: payerKey.family === "evm" ? "authorization_nonce" : "payer_signature", value: payerKey.key } : null,
     });
@@ -888,7 +893,7 @@ export class X402Requester {
     if (res.status === 200) {
       status = "fulfilled";
       if (chain.settlement === "not_found") {
-        this.deps.guard.release(reserved);
+        this.deps.guard.release(reserved, currency);
         warnings.push("The seller delivered but no transfer was found on chain (delivered without settlement); nothing was counted as spent.");
       }
     } else if (chain.settlement === "verified") {
@@ -916,7 +921,7 @@ export class X402Requester {
       }
     } else if (chain.settlement === "not_found") {
       status = "rejected_by_seller";
-      this.deps.guard.release(reserved);
+      this.deps.guard.release(reserved, currency);
       if (refusesNetwork(reason)) {
         const note = `HTTP ${res.status} after payment, no transfer: ${reason}`;
         if (this.deps.netFailures) await this.deps.netFailures.record(host, selected.network, note);
@@ -950,6 +955,7 @@ export class X402Requester {
         ts: new Date().toISOString(),
         host,
         network: selected.network,
+        ...(selected.assetInfo ? { asset: selected.assetInfo.symbol } : {}),
         ...(typeof selected.extra?.feePayer === "string" ? { feePayer: selected.extra.feePayer } : {}),
       };
       if (this.deps.successRecords) await this.deps.successRecords.record(rec);
