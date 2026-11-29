@@ -55,7 +55,10 @@ const K = {
     refusals: (host) => `ap:n:${host}`,
     feePayerRefusals: () => "ap:f",
     successes: () => "ap:ok",
+    /** What became of a request (issued, then paid / not), kept after the full result is gone. */
+    done: (id) => `ap:d:${id}`,
 };
+const DONE_TTL_S = 7 * 24 * 3600;
 // bigint-safe JSON (a selected requirement carries priceMicros as bigint)
 const toJson = (v) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? { $big: x.toString() } : x));
 const fromJson = (s) => JSON.parse(s, (_k, x) => (x && typeof x === "object" && typeof x.$big === "string" && Object.keys(x).length === 1 ? BigInt(x.$big) : x));
@@ -197,6 +200,7 @@ export async function requestPayment(params, input, origin, deps) {
         state: "pending",
     };
     await deps.store.set(K.pending(rec.id), rec, PENDING_TTL_S);
+    await deps.store.set(K.done(rec.id), { issued: true }, DONE_TTL_S);
     for (const [i, b] of buckets.entries()) {
         await deps.store.set(K.count(b.key), [...opens[i], { id: rec.id, exp: rec.expiresAt }], PENDING_TTL_S);
     }
@@ -364,7 +368,27 @@ export async function getResult(id, deps) {
     }
     if (await deps.store.get(K.lock(id)))
         return { request_id: id, status: "processing", message: "The payment is being sent." };
-    return { request_id: id, status: "expired", paid: false, message: "No such request, or it expired without being approved. Nothing was paid." };
+    // The full result is kept 30 minutes; after that only what became of the request is known.
+    const d = await deps.store.get(K.done(id));
+    if (d?.status) {
+        return {
+            request_id: id,
+            status: "record_expired",
+            outcome: d.status,
+            paid: d.paid ?? null,
+            ...(d.explorer ? { explorer: d.explorer } : {}),
+            message: `The full result is no longer kept (30 minutes), so its details cannot be shown. The outcome was ${d.status}; ` +
+                (d.paid === true ? "it was paid." : d.paid === false ? "nothing was paid." : "whether it was paid was not confirmed."),
+        };
+    }
+    if (d?.issued)
+        return { request_id: id, status: "expired", paid: false, message: "The approval link expired without being approved. Nothing was paid." };
+    return {
+        request_id: id,
+        status: "unknown",
+        paid: null,
+        message: "No record of this request: it was never made, or its record is older than this server keeps (7 days).",
+    };
 }
 // ------------------------------------------------------------------ approval page actions
 async function pendingFor(id, token, deps) {
@@ -384,6 +408,8 @@ async function finishWith(rec, result, deps) {
     // An outcome not confirmed on chain is kept for longer and checked again (the sent record stays for that).
     const unconfirmed = result.settlement === "unknown" && result.paid === null;
     await deps.store.set(K.result(rec.id), result, unconfirmed ? SENT_TTL_S : RESULT_TTL_S);
+    const tx = result.tx?.explorer;
+    await deps.store.set(K.done(rec.id), { issued: true, status: result.status, paid: result.paid ?? null, ...(tx ? { explorer: tx } : {}) }, DONE_TTL_S);
     await deps.store.del(K.pending(rec.id));
     await deps.store.del(K.build(rec.id));
     if (!unconfirmed)
@@ -987,6 +1013,7 @@ async function recheckUnconfirmed(id, r, deps) {
         if (!next.warnings.length)
             delete next.warnings;
         await deps.store.set(K.result(id), next, RESULT_TTL_S);
+        await deps.store.set(K.done(id), { issued: true, status: next.status, paid: next.paid, ...(next.tx?.explorer ? { explorer: next.tx.explorer } : {}) }, DONE_TTL_S);
         await deps.store.del(K.sent(id));
         return next;
     }
