@@ -72,6 +72,7 @@ describe("Lightning (x402 lnbtc) through an approval link", () => {
     const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
     expect(r.status).toBe("awaiting_approval");
     expect(r.payment).toMatchObject({ network: LNBTC, chain: "Lightning", asset: "BTC", price: "100 sats" });
+    expect(r.payment.priceUsd).toBeUndefined();
     expect(r.show_user).toMatch(/WebLN or NWC/);
     expect(r.show_user).toMatch(/cannot be refunded/);
 
