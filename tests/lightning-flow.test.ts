@@ -166,3 +166,19 @@ describe("Lightning terms changed between the link and Pay", () => {
     });
   }
 });
+
+describe("Lightning on two devices", () => {
+  it("the page shows a QR code of itself, and the preimage is taken until the invoice expires plus 60 seconds", async () => {
+    const { approvalPage } = await import("../src/remote/page.js");
+    const { pageRecord } = await import("../src/remote/payments.js");
+    const { d } = deps(() => [lnAccept()]);
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    const token = new URL(r.approve_url).searchParams.get("t");
+    const html = approvalPage(await pageRecord(r.request_id, token, d), ORIGIN);
+    expect(html).toMatch(/<svg[^>]*>/);
+    expect(html).toMatch(/Paying with a phone wallet/);
+    const b: any = await buildPayment(r.request_id, token, d);
+    const rec = await pageRecord(r.request_id, token, d);
+    expect(rec.expiresAt).toBeGreaterThanOrEqual(b.invoiceExpiresAt + 60_000);
+  });
+});
