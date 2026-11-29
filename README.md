@@ -40,7 +40,7 @@ This one URL pays on Solana, Base and Polygon, in these assets:
 | USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
 | USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
 | JPYC | Polygon | counted against its own limits, in JPYC |
-| BTC (**paused**) | Lightning (x402 `lnbtc`, mainnet). Paused for everyone until paying through the approval page alone is confirmed with a phone wallet and an NWC wallet; a connection URL with `lightning=test` turns it on to test | the user pays the invoice on the approval page with a WebLN / NWC wallet (Bitcoin Connect), or from another wallet by QR code and pastes the preimage. Routing fees are added on top; no refunds |
+| BTC | Lightning (x402 `lnbtc`, mainnet) | only when the user asks to pay with Lightning, never picked on its own. The user opens the approval page on the phone (it shows a QR code to scan with the camera), pays in a wallet app, and pastes the payment's preimage on the page (or gives it to Claude, `submit_lightning_preimage`). Confirmed with a real payment from Wallet of Satoshi; connecting an NWC / WebLN wallet is not offered until it is confirmed. Routing fees are added on top; no refunds |
 
 Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
 

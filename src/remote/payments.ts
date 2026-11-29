@@ -307,7 +307,7 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
   const approveUrl = `${origin}/approve/${rec.id}?t=${rec.token}`;
   const solana = CHAINS[sel.network]?.family === "solana";
   const lightning = CHAINS[sel.network]?.family === "lightning";
-  const signWith = lightning ? "a Lightning wallet (WebLN / NWC, e.g. Alby)" : solana ? "Phantom" : "Rabby / MetaMask";
+  const signWith = lightning ? "a Lightning wallet app (e.g. Wallet of Satoshi, Phoenix)" : solana ? "Phantom" : "Rabby / MetaMask";
   return JSON.parse(
     toJson({
       url: input.url,
@@ -344,7 +344,7 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
       next_step:
         `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is ${price} on ${CHAINS[sel.network]?.name}, signed in ${signWith}. ` +
         (lightning
-          ? "Show the user approve_url as a link: they pay the invoice there with a WebLN / NWC wallet, or from another wallet by QR code and paste the preimage. Routing fees are added on top, and Lightning payments cannot be refunded. "
+          ? "Show the user approve_url as a link. If they will pay with a phone wallet, they open the link on the phone (the page shows a QR code to scan with the camera), press Pay, pay in the wallet app, then paste the payment's preimage on the page (or give it to you: then call submit_lightning_preimage). Routing fees are added on top, and Lightning payments cannot be refunded. "
           : solana
             ? "Show the user approve_url as a link (and phantom_app_url for approving on a phone in the Phantom app). "
             : "Show the user approve_url as a link to open in a browser with Rabby or MetaMask. ") +
@@ -380,14 +380,7 @@ export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: s
   const cap = asked < perCall ? asked : perCall;
   // JPY assets have their own per-payment limit (max_price_usd does not apply to them: no exchange rate is used).
   const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy), SAT: parseUsdToMicros(configFor(params).perCallMaxSats) };
-  if ((args.asset === "BTC" || args.network === "lightning") && !params.lightning) {
-    return {
-      status: "unavailable",
-      paid: false,
-      query: args.query,
-      message: "Lightning payments are paused while paying through the approval page is being fixed. Nothing was prepared. Offer the user another asset (USDC, USDT or JPYC) if the seller takes one.",
-    };
-  }
+  if (args.network === "lightning" && !args.asset) args = { ...args, asset: "BTC" };
   const named = args.network ? NETWORK_NAMES[args.network] : undefined;
   const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
   const found = await findCandidates(args, networks, caps, deps.fetch);

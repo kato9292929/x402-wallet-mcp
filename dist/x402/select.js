@@ -52,9 +52,6 @@ export function evaluate(accepts, ctx) {
                 };
             }
             if (!ctx.walletChains.includes(r.network)) {
-                if (chainInfo(r.network)?.family === "lightning") {
-                    return { requirement: r, usable: false, reason: "Lightning payments are paused while paying through the approval page is being fixed" };
-                }
                 return { requirement: r, usable: false, reason: `the active wallet cannot sign on ${r.network}` };
             }
             const chain = chainInfo(r.network);
@@ -65,6 +62,11 @@ export function evaluate(accepts, ctx) {
                     reason: `asset ${r.asset} on ${chain?.name ?? r.network} is not supported: this server pays only ` +
                         `${chain?.assets.map((a) => a.tokenSymbol ?? a.symbol).join(", ") || "nothing"} on ${chain?.name ?? r.network}`,
                 };
+            }
+            // Lightning only when the user asked to pay with it: its flow (pay in a wallet app, then paste the preimage) is
+            // heavier than a single signature, so it is never picked on its own.
+            if (chain?.family === "lightning" && ctx.asset?.toUpperCase() !== "BTC") {
+                return { requirement: r, usable: false, reason: "Lightning is used only when the user asks to pay with Lightning (asset BTC)" };
             }
             if (ctx.asset && r.assetInfo.symbol !== ctx.asset.toUpperCase()) {
                 return { requirement: r, usable: false, reason: `the user asked to pay in ${ctx.asset.toUpperCase()}, and this option is ${r.assetInfo.symbol}` };

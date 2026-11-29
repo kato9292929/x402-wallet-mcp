@@ -23,10 +23,7 @@ export interface RemoteParams {
   perCallMaxSats?: string;
   perCallMaxFeeSats?: string;
   dailyMaxSats?: string;
-  /**
-   * Lightning is paused for everyone until paying through the approval page alone has been confirmed (a phone
-   * wallet and an NWC wallet, one payment each). `?lightning=test` turns it on for this connection only, to test.
-   */
+  /** Kept for links made while Lightning was paused (`?lightning=test`); it no longer changes anything. */
   lightning?: boolean;
 }
 

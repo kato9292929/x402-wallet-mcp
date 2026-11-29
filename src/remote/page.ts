@@ -78,10 +78,8 @@ ${
   family === "lightning"
     ? `<div id="lnhow" class="lead" style="text-align:left">
 <p style="margin:16px 0 8px;color:var(--ink)">Paying with a phone wallet (Wallet of Satoshi, Phoenix, …)?</p>
-<p style="margin:0 0 10px">Scan this to open this page on the phone, and press Pay there: you pay and paste the preimage on the same phone.</p>
+<p style="margin:0 0 10px">Scan this with the phone's <b>camera</b> (not the wallet's scanner) to open this page on the phone, and press Pay there: you pay and paste the preimage on the same phone.</p>
 <div style="width:184px;margin:0 auto 14px;background:#fff;border-radius:10px;padding:6px">${pageQr(pageUrl)}</div>
-<p style="margin:0 0 4px;color:var(--ink)">Paying on this computer?</p>
-<p style="margin:0">Press Pay and connect a wallet that supports NWC or WebLN (Alby Hub, the Alby extension, …): the payment proof comes back to this page by itself.</p>
 </div>`
     : ""
 }
@@ -89,7 +87,6 @@ ${
 <p class="lead" id="lnfee"></p>
 
 <div class="btns" style="margin-top:6px"><a id="lnopen" class="btnlink"><span>Pay in a wallet app on this device</span></a></div>
-<div class="btns" style="margin-top:8px"><button id="lnconnect"><span>Connect a wallet (NWC / WebLN)</span></button></div>
 <p class="lead" style="margin-top:14px">After paying in a wallet app, copy the payment's preimage there (Wallet of Satoshi: open the payment, then Advanced) and paste it here:</p>
 <textarea id="lninvoice" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
 <input id="lnpreimage" placeholder="preimage (64 hex characters)" autocomplete="off" style="width:100%;margin-top:8px;font:13px ui-monospace,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
@@ -210,19 +207,10 @@ async function payLightning() {
   $("lnopen").href = "lightning:" + req.invoice;
   $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to Claude, not per wallet. Lightning payments cannot be refunded.";
   $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
-  // Nothing opens by itself: a wallet app on this device, or a connected NWC / WebLN wallet, is the user's choice.
+  // The confirmed way only: pay in a wallet app on this device, then paste the preimage. (Connecting an NWC / WebLN
+  // wallet is not offered until it has been confirmed with a real payment.)
   $("approve").hidden = true;
-  msg("Pay the invoice with one of the buttons above.");
-  $("lnconnect").onclick = async () => {
-    try {
-      const bc = await import(d.bitcoinConnect);
-      bc.init({ appName: "AgentPay402" });
-      // onPaid fires only for a WebLN / NWC payment, with the preimage; it is then sent at once.
-      bc.launchPaymentModal({ invoice: req.invoice, onPaid: (res) => sendPreimage(req, res && res.preimage).catch((e) => msg(e.message, "err")) });
-    } catch (e) {
-      msg("Could not open the wallet connector (" + (e && e.message ? e.message : e) + "). Pay in a wallet app and paste the preimage.", "err");
-    }
-  };
+  msg("Pay with the button above, then paste the preimage.");
 }
 $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }
