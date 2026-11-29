@@ -97,6 +97,8 @@ interface BuildRecord {
   family: "evm" | "solana" | "lightning";
   /** Lightning: the invoice the page pays (saved with the accepted terms before paying). */
   lightning?: { invoice: string; paymentHash: string; amountMsat: string; expiresAt: number };
+  /** Lightning: invoices issued earlier for this link (still accepted if one of them was paid). */
+  issued?: { prep: string; lightning: { invoice: string; paymentHash: string; amountMsat: string; expiresAt: number } }[];
   /** Permit2: the token approval the wallet sends before signing (first payment with this token only). */
   approval?: { to: string; data: string; amount: string };
   prep: string;
@@ -378,6 +380,14 @@ export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: s
   const cap = asked < perCall ? asked : perCall;
   // JPY assets have their own per-payment limit (max_price_usd does not apply to them: no exchange rate is used).
   const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy), SAT: parseUsdToMicros(configFor(params).perCallMaxSats) };
+  if ((args.asset === "BTC" || args.network === "lightning") && !params.lightning) {
+    return {
+      status: "unavailable",
+      paid: false,
+      query: args.query,
+      message: "Lightning payments are paused while paying through the approval page is being fixed. Nothing was prepared. Offer the user another asset (USDC, USDT or JPYC) if the seller takes one.",
+    };
+  }
   const named = args.network ? NETWORK_NAMES[args.network] : undefined;
   const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
   const found = await findCandidates(args, networks, caps, deps.fetch);
@@ -549,6 +559,24 @@ async function finishWith(rec: PendingRecord, result: Record<string, unknown>, d
   }
 }
 
+/**
+ * Lightning: the preimage given in the chat instead of on the approval page (a phone wallet keeps it). Checked against
+ * the invoices issued for this link like on the page, then sent to the seller once.
+ */
+export async function submitPreimage(id: string, preimage: string, deps: FlowDeps) {
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new FlowError("No such request.", 404);
+  const p = await deps.store.get<PendingRecord>(K.pending(id));
+  if (!p) {
+    const r = await deps.store.get<Record<string, unknown>>(K.result(id));
+    if (r) return { request_id: id, ...r };
+    throw new FlowError("This request has expired, or it is not waiting for a payment.", 410);
+  }
+  if (CHAINS[p.network]?.family !== "lightning") throw new FlowError("This request is not a Lightning payment.");
+  if (!(await deps.store.get(K.build(id)))) throw new FlowError("No invoice has been made for this request yet: the user opens the approval link and presses Pay first.", 409);
+  await signAndPay(id, p.token, preimage, deps);
+  return getResult(id, deps);
+}
+
 export async function rejectPayment(id: string, token: string | null, deps: FlowDeps) {
   const rec = await pendingFor(id, token, deps);
   if (await deps.store.get(K.lock(id))) throw new FlowError("This payment is being processed.", 409);
@@ -603,6 +631,18 @@ async function buildUnsigned(prep: Prepared, payer: string) {
   return { family, payload, messageBytes, typedData };
 }
 
+/** What the approval page needs to pay a Lightning invoice. */
+function lightningForPage(prep: Prepared, ln: NonNullable<BuildRecord["lightning"]>) {
+  return {
+    family: "lightning",
+    invoice: ln.invoice,
+    paymentHash: ln.paymentHash,
+    amount: formatAssetAmount(prep.selected.priceMicros!, prep.selected.assetInfo!),
+    maxFeeSats: prep.cfg.perCallMaxFeeSats,
+    invoiceExpiresAt: ln.expiresAt * 1000,
+  };
+}
+
 /** The wallet that will pay: fixed by the connection URL, or the one the user connected on the page. */
 function payerFor(rec: PendingRecord, fromPage: string | undefined): string {
   const family = CHAINS[rec.network].family;
@@ -632,6 +672,15 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
   if (await deps.store.get(K.lock(id))) throw new FlowError("This payment is being processed.", 409);
   const payer = payerFor(rec, payerFromPage);
   rec = { ...rec, payer, params: paramsWithPayer(rec, payer) };
+
+  // Lightning: one invoice per link. Pressing Pay again, or opening the page on another device, shows the same
+  // invoice while it can still be paid, so the invoice paid is the one the page waits for.
+  if (CHAINS[rec.network].family === "lightning") {
+    const prev = await deps.store.get<BuildRecord>(K.build(id));
+    if (prev?.family === "lightning" && prev.lightning && prev.lightning.expiresAt * 1000 > Date.now() + 60_000) {
+      return lightningForPage(fromJson<Prepared>(prev.prep), prev.lightning);
+    }
+  }
 
   // Check everything again now, against a fresh 402.
   const requester = await requesterFor(rec.params, deps);
@@ -676,7 +725,10 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
     // The invoice from this fresh 402, which passed every check again just now; its accepted terms are saved
     // here before the user pays, and the paid retry uses exactly them.
     if (!prep.lightning) throw new FlowError("Could not prepare the Lightning payment.", 500);
-    const record: BuildRecord = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning };
+    // Invoices issued earlier for this link stay acceptable: a payment of any of them is recognised by its preimage.
+    const prev = await deps.store.get<BuildRecord>(K.build(id));
+    const issued = [...(prev?.issued ?? []), ...(prev?.family === "lightning" && prev.lightning ? [{ prep: prev.prep, lightning: prev.lightning }] : [])].slice(-5);
+    const record: BuildRecord = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning, issued };
     // The preimage is accepted until the invoice expires plus the specification's 60-second grace, even when that is
     // after the link's own 5 minutes: the invoice is made when Pay is pressed, and a proof of payment must not be
     // turned away while the seller would still take it.
@@ -684,15 +736,7 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
     const ttl = Math.max(BUILD_TTL_S, Math.ceil((until - Date.now()) / 1000));
     await deps.store.set(K.build(id), record, ttl);
     await deps.store.set(K.pending(id), { ...rec, state: "signing", expiresAt: until }, ttl);
-    const cfg = configFor(rec.params);
-    return {
-      family: "lightning",
-      invoice: prep.lightning.invoice,
-      paymentHash: prep.lightning.paymentHash,
-      amount: formatAssetAmount(sel.priceMicros!, sel.assetInfo!),
-      maxFeeSats: cfg.perCallMaxFeeSats,
-      invoiceExpiresAt: prep.lightning.expiresAt * 1000,
-    };
+    return lightningForPage(prep, prep.lightning);
   }
 
   let approval: BuildRecord["approval"];
@@ -1010,8 +1054,15 @@ async function attachSignature(b: BuildRecord, payer: string, signature: string,
 export async function signAndPay(id: string, token: string | null, signature: string, deps: FlowDeps, signedTx?: string) {
   const signedAt = Date.now();
   const rec = await pendingFor(id, token, deps);
-  const b = await deps.store.get<BuildRecord>(K.build(id));
+  let b = await deps.store.get<BuildRecord>(K.build(id));
   if (!b) throw new FlowError("The payment is not prepared, or too much time has passed. Press again.", 409);
+  if (b.family === "lightning") {
+    // The proof may be for an invoice issued earlier for this link: use the one whose payment hash it matches.
+    const preimage = signature.trim().toLowerCase();
+    const match = [{ prep: b.prep, lightning: b.lightning! }, ...(b.issued ?? [])].find((e) => e.lightning && preimageMatches(preimage, e.lightning.paymentHash));
+    if (match) b = { ...b, prep: match.prep, lightning: match.lightning };
+    signature = preimage;
+  }
   const prepForCheck = fromJson<Prepared>(b.prep);
   const extra = (prepForCheck.selected.raw as { extra?: { feePayer?: string; memo?: string } }).extra ?? {};
   const want: SolanaPaymentExpectation | undefined =
