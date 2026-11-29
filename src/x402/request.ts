@@ -850,7 +850,10 @@ export class X402Requester {
     }
     if (delegation?.unknown) warnings.push(`Could not confirm the paying wallet can sign this payment: ${delegation.unknown}.`);
 
-    return { kind: "ready", input, cfg, host, rawPaymentRequired: pr.raw, selected, probeOut, warnings, priceCheck, ...(lightning ? { lightning } : {}) };
+    // A 402 that leaves out x402Version (paylog.dev's PAYMENT-REQUIRED header) keeps the version it was read as
+    // (header: v2, body: v1): the payment client needs it stated.
+    const rawPaymentRequired = { ...pr.raw, x402Version: pr.x402Version };
+    return { kind: "ready", input, cfg, host, rawPaymentRequired, selected, probeOut, warnings, priceCheck, ...(lightning ? { lightning } : {}) };
   }
 
   /** Steps 7-10 for a signed exact-scheme payment: send it, then let the chain decide whether money moved. */

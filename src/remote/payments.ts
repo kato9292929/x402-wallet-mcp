@@ -620,6 +620,9 @@ async function buildUnsigned(prep: Prepared, payer: string) {
   if (family === "evm" && sel.assetInfo?.eip712 && (extra.name === undefined || extra.version === undefined)) {
     raw = { ...raw, extra: { ...sel.assetInfo.eip712, ...extra } };
   }
+  // A 402 that leaves out maxTimeoutSeconds (paylog.dev's header) would give the authorization no end time: it is
+  // valid for 5 minutes, the time the approval link is open.
+  if (!(typeof raw.maxTimeoutSeconds === "number" && raw.maxTimeoutSeconds > 0)) raw = { ...raw, maxTimeoutSeconds: 300 };
   const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] } as unknown as PaymentRequired);
   return { family, payload, messageBytes, typedData };
 }
