@@ -232,7 +232,12 @@ export async function requestPayment(params, input, origin, deps) {
             priceUsd: sel.currency === "USD" ? rec.priceUsd : undefined,
             payTo: sel.payTo,
             payer: lightning ? "the Lightning wallet the user pays from on the approval page" : payer || `the ${signWith} wallet the user connects on the approval page`,
-            ...(lightning ? { routing_fee: `added by the wallet on top of the price; up to ${configFor(params).perCallMaxFeeSats} sats are counted against the daily limit` } : {}),
+            ...(lightning
+                ? {
+                    routing_fee: `added by the wallet on top of the price; up to ${configFor(params).perCallMaxFeeSats} sats are counted against the daily limit`,
+                    daily_limit: "Lightning has no payer address, so its 24-hour limit is counted per connection to Claude, not per wallet",
+                }
+                : {}),
         },
         probe: prep.probeOut,
         price_check: prep.priceCheck,
@@ -527,7 +532,9 @@ export async function buildPayment(id, token, deps, payerFromPage) {
     // network, amount and asset), the payment is built with the new address and the page shows it before the
     // wallet signs, instead of stopping: asking again would get yet another address.
     let payToChanged;
-    if (offer_changed.length === 1 && offer_changed[0].field === "payTo" && sel.payTo) {
+    // Lightning never follows a changed payTo: it is the receiving node's key, so a new one is another receiver. Any
+    // change in the amount or payee from what the page showed stops the payment there, before an invoice is shown.
+    if (offer_changed.length === 1 && offer_changed[0].field === "payTo" && sel.payTo && CHAINS[sel.network].family !== "lightning") {
         payToChanged = { before: offer_changed[0].before, after: offer_changed[0].after };
         console.log(`[agentpay402] seller's pay-to address changed for ${id}: ${JSON.stringify(payToChanged)}`);
         rec = { ...rec, payTo: sel.payTo };

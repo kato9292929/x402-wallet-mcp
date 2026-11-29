@@ -141,3 +141,28 @@ describe("sats limits", () => {
     expect(higher).toMatchObject({ perCallMaxSats: "150", perCallMaxFeeSats: "10", perSessionMaxSats: "1500" });
   });
 });
+
+describe("Lightning terms changed between the link and Pay", () => {
+  const OTHER = secp256k1.getPublicKey((9n).toString(16).padStart(64, "0"), true);
+  const otherAccept = () => {
+    const a: any = lnAccept({ priv: 9n });
+    a.payTo = Buffer.from(OTHER).toString("hex");
+    return a;
+  };
+  for (const [what, second] of [
+    ["another payee (node key)", otherAccept],
+    ["another amount", () => lnAccept({ amount: "120000" })],
+  ] as const) {
+    it(`stops before an invoice is shown: ${what}`, async () => {
+      let n = 0;
+      const { d, sent } = deps(() => (n++ === 0 ? [lnAccept()] : [second()]));
+      const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+      expect(r.status).toBe("awaiting_approval");
+      const token = new URL(r.approve_url).searchParams.get("t");
+      // Either the re-check of the new invoice or the comparison with what the page showed stops it.
+      await expect(buildPayment(r.request_id, token, d)).rejects.toThrow(/terms changed|Stopped by a check/);
+      expect(sent).toHaveLength(0);
+      expect(await getResult(r.request_id, d)).toMatchObject({ status: "blocked", paid: false });
+    });
+  }
+});

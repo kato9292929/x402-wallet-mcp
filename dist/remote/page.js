@@ -174,7 +174,7 @@ async function payLightning() {
   const req = await post("build", {});
   $("ln").hidden = false;
   $("lninvoice").value = req.invoice;
-  $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit. Lightning payments cannot be refunded.";
+  $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to Claude, not per wallet. Lightning payments cannot be refunded.";
   $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
   msg("Pay the invoice in your wallet…");
   try {
