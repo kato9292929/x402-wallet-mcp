@@ -1,4 +1,4 @@
-import { formatMicros, parseUsdToMicros } from "./chains.js";
+import { formatAssetAmount, formatMicros, parseUsdToMicros } from "./chains.js";
 export class SpendLimitError extends Error {
     code;
     constructor(message, code) {
@@ -18,8 +18,15 @@ export class SpendGuard {
      * `alreadySpentMicros`: what has been spent before this guard started (the remote server's 24-hour total), in
      * micro-USD; `alreadySpentJpyMicros` the same for JPY assets. The currencies are counted apart and never converted.
      */
-    constructor(alreadySpentMicros = 0n, alreadySpentJpyMicros = 0n) {
-        this.spent = { USD: alreadySpentMicros, JPY: alreadySpentJpyMicros };
+    constructor(alreadySpentMicros = 0n, alreadySpentJpyMicros = 0n, alreadySpentSatMicros = 0n) {
+        this.spent = { USD: alreadySpentMicros, JPY: alreadySpentJpyMicros, SAT: alreadySpentSatMicros };
+    }
+    /**
+     * What a payment of `micros` counts against the 24-hour limit: Lightning adds the routing fee allowance
+     * (max_fee_sats), since the wallet's actual fee is not known here.
+     */
+    static charge(cfg, micros, currency) {
+        return currency === "SAT" ? micros + parseUsdToMicros(cfg.perCallMaxFeeSats) : micros;
     }
     get sessionSpentMicros() {
         return this.spent.USD;
@@ -42,15 +49,17 @@ export class SpendGuard {
      */
     checkAmount(cfg, micros, currency = "USD") {
         const jpy = currency === "JPY";
-        const perCall = parseUsdToMicros(jpy ? cfg.perCallMaxJpy : cfg.perCallMaxUsd);
-        const perSession = parseUsdToMicros(jpy ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
-        const price = jpy ? `${formatMicros(micros)} JPYC` : `$${formatMicros(micros)}`;
+        const sat = currency === "SAT";
+        const perCall = parseUsdToMicros(sat ? cfg.perCallMaxSats : jpy ? cfg.perCallMaxJpy : cfg.perCallMaxUsd);
+        const perSession = parseUsdToMicros(sat ? cfg.perSessionMaxSats : jpy ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
+        const price = sat ? formatAssetAmount(micros, { symbol: "BTC" }) : jpy ? `${formatMicros(micros)} JPYC` : `$${formatMicros(micros)}`;
+        const which = sat ? " for Lightning" : jpy ? " for JPY assets" : "";
         // Messages carry the price only: limit, spend and balance values never leave the server.
         if (micros > perCall) {
-            throw new SpendLimitError(`Price ${price} exceeds the per-call limit${jpy ? " for JPY assets" : ""}. Payment was not made.`, "PER_CALL_LIMIT");
+            throw new SpendLimitError(`Price ${price} exceeds the per-call limit${which}. Payment was not made.`, "PER_CALL_LIMIT");
         }
-        if (this.spent[currency] + micros > perSession) {
-            throw new SpendLimitError(`Price ${price} would exceed the per-session limit${jpy ? " for JPY assets" : ""}. Payment was not made.`, "PER_SESSION_LIMIT");
+        if (this.spent[currency] + SpendGuard.charge(cfg, micros, currency) > perSession) {
+            throw new SpendLimitError(`Price ${price} would exceed the per-session limit${which}. Payment was not made.`, "PER_SESSION_LIMIT");
         }
     }
     record(micros, currency = "USD") {

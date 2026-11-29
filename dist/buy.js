@@ -7,7 +7,7 @@
  * returned for Claude to choose.
  */
 import { bazaarAccepts, searchBazaar } from "./bazaar.js";
-import { formatMicros } from "./chains.js";
+import { formatAssetAmount, formatMicros } from "./chains.js";
 import { OWN_RESOURCES } from "./own.js";
 const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "in", "on", "with", "data", "api", "get", "buy", "x402", "me", "my", "latest", "please"]);
 const ALIASES = { btc: ["bitcoin"], bitcoin: ["btc"], eth: ["ethereum"], ethereum: ["eth"], sol: ["solana"], solana: ["sol"], sec: ["edgar"] };
@@ -42,6 +42,8 @@ const JA = [
     ["銘柄", ["stock", "company"]],
     ["上場", ["listed", "company"]],
     ["日本", ["japan", "japanese"]],
+    ["円周率", ["pi", "digits"]],
+    ["桁", ["digits"]],
 ];
 export function queryTokens(q) {
     const words = q.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !STOP.has(t));
@@ -94,8 +96,10 @@ export async function findCandidates(args, networks, caps, fetchImpl) {
     const found = await searchBazaar(searchText(args.query), fetchImpl);
     // Our own endpoints (some are not in the Bazaar, e.g. ones with a path parameter), after the Bazaar's.
     const tokens = queryTokens(args.query);
-    // Our own endpoints only when the request is clearly about them: it says JPYC, or matches at least two of their words.
-    const own = OWN_RESOURCES.filter((o) => !found.some((f) => f.resource === o.resource) && (tokens.includes("jpyc") || matchScore(tokens, o) >= 2));
+    // Endpoints the Bazaar does not list (ours, and others we know) only when the request is clearly about them: it
+    // names their asset, or matches at least two of their words.
+    const own = OWN_RESOURCES.filter((o) => !found.some((f) => f.resource === o.resource) &&
+        ((tokens.includes("jpyc") && String(o.resource).includes("jpyc.")) || matchScore(tokens, o) >= 2));
     const items = [...found, ...own];
     const asset = args.asset?.toUpperCase();
     const out = [];
@@ -284,7 +288,7 @@ export function describeCandidate(c) {
         service: c.item.serviceName,
         description: c.item.description ? String(c.item.description).slice(0, 200) : undefined,
         price_usd: c.cheapest.currency === "USD" ? formatMicros(c.cheapest.priceMicros) : undefined,
-        price: `${formatMicros(c.cheapest.priceMicros)} ${c.cheapest.assetInfo?.symbol ?? "USDC"}`,
+        price: formatAssetAmount(c.cheapest.priceMicros, c.cheapest.assetInfo ?? { symbol: "USDC" }),
         network: c.cheapest.network,
         method: c.item.extensions?.bazaar?.info?.input?.method,
         calls_30d: c.calls30d,

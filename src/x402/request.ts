@@ -3,7 +3,8 @@ import { promises as fs } from "node:fs";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
 import { bazaarListedAmount } from "../bazaar.js";
-import { NETWORK_NAMES, chainInfo, formatMicros, networkName } from "../chains.js";
+import { NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName } from "../chains.js";
+import { LnbtcError, checkLnbtcRequirement } from "./lnbtc.js";
 import { configDir, loadConfig, paymentLogPath, schemePriority, type SpendConfig } from "../config.js";
 import { SpendGuard, SpendLimitError } from "../limits.js";
 import { NeverminedPayer, neverminedConfigured, neverminedEnvironment } from "../nevermined.js";
@@ -69,10 +70,10 @@ export interface HttpRequestInput {
   body?: string | Record<string, unknown> | unknown[];
   /** Pay through a facilitator known to refuse browser-wallet (Phantom) transactions anyway (for testing). */
   allowIncompatibleFacilitator?: boolean;
-  /** Pay on this network only ("base", "solana" or "polygon"); otherwise the network a payment is known to go through is chosen. */
-  network?: "base" | "solana" | "polygon";
-  /** Pay in this asset only (USDC, USDT or JPYC); otherwise USDC is chosen first. */
-  asset?: "USDC" | "USDT" | "JPYC";
+  /** Pay on this network only ("base", "solana", "polygon" or "lightning"); otherwise the network a payment is known to go through is chosen. */
+  network?: "base" | "solana" | "polygon" | "lightning";
+  /** Pay in this asset only (USDC, USDT, JPYC or BTC over Lightning); otherwise USDC is chosen first. */
+  asset?: "USDC" | "USDT" | "JPYC" | "BTC";
 }
 
 /** A signed exact-scheme payment: the headers to send and the payload they encode. */
@@ -138,6 +139,8 @@ export interface Prepared {
   probeOut: unknown;
   warnings: string[];
   priceCheck?: Record<string, unknown>;
+  /** Lightning: the invoice that passed every check, and when it expires (Unix seconds). */
+  lightning?: { invoice: string; paymentHash: string; amountMsat: string; expiresAt: number };
 }
 
 export class PaymentError extends Error {
@@ -152,6 +155,7 @@ export class PaymentError extends Error {
 
 export type BuyStatus = "fulfilled" | "not_delivered" | "recovered_by_retry" | "blocked" | "rejected_by_seller" | "unconfirmed";
 export type BlockedReason =
+  | "lightning_invoice_invalid"
   | "probe_not_delivered"
   | "missing_input"
   | "over_cap"
@@ -322,7 +326,8 @@ export class X402Requester {
       const fam = chainInfo(r.network)?.family;
       const feePayer = typeof r.extra?.feePayer === "string" ? r.extra.feePayer : undefined;
       if (learned.some((s) => sameHost(s.host) && s.network === r.network)) return 0;
-      if (verified.has(networkName(r.network) ?? "base")) return 0;
+      const nn = networkName(r.network);
+      if (nn && nn !== "lightning" && verified.has(nn)) return 0;
       if (fam === "solana" && feePayer && learned.some((s) => s.feePayer === feePayer)) return 0;
       if (fam === "solana" && feePayer && KNOWN_GOOD_FEE_PAYERS[feePayer]) return 1;
       if (fam === "evm") return 2;
@@ -806,6 +811,34 @@ export class X402Requester {
     }
     if (account?.exists === null) warnings.push(`Could not confirm that the seller's address has an account to receive the token (${account.error ?? "RPC unavailable"}).`);
 
+    // Lightning: every check the lnbtc specification asks of a client before paying (invoice signature and signer,
+    // currency, amount, expiry, and the request binding recomputed from this exact request).
+    let lightning: Prepared["lightning"];
+    if (chainInfo(selected.network)?.family === "lightning") {
+      try {
+        const init = buildInit(input);
+        const c = checkLnbtcRequirement(
+          { ...(selected.raw as any), extra: selected.extra },
+          {
+            method: String(init.method),
+            url: input.url,
+            body: init.body ? Buffer.from(String(init.body), "utf8") : new Uint8Array(),
+            headers: (init.headers ?? {}) as Record<string, string>,
+          },
+          { resourceUrl: typeof (pr.resource as { url?: unknown } | undefined)?.url === "string" ? String(pr.resource!.url) : undefined },
+        );
+        lightning = { invoice: c.invoice, paymentHash: c.decoded.paymentHash, amountMsat: c.amountMsat.toString(), expiresAt: c.expiresAt };
+      } catch (err) {
+        if (!(err instanceof LnbtcError)) throw err;
+        return done(
+          this.blocked(input, "lightning_invoice_invalid", `The seller's Lightning invoice failed a check before paying (${err.reason}): ${err.message}. Payment was not made.`, {
+            check: err.reason,
+            probe: probeOut,
+          }),
+        );
+      }
+    }
+
     // EVM: a wallet with an EIP-7702 delegation cannot sign this payment.
     const delegation = await this.delegationOf(selected);
     if (delegation?.delegate) {
@@ -817,7 +850,7 @@ export class X402Requester {
     }
     if (delegation?.unknown) warnings.push(`Could not confirm the paying wallet can sign this payment: ${delegation.unknown}.`);
 
-    return { kind: "ready", input, cfg, host, rawPaymentRequired: pr.raw, selected, probeOut, warnings, priceCheck };
+    return { kind: "ready", input, cfg, host, rawPaymentRequired: pr.raw, selected, probeOut, warnings, priceCheck, ...(lightning ? { lightning } : {}) };
   }
 
   /** Steps 7-10 for a signed exact-scheme payment: send it, then let the chain decide whether money moved. */
@@ -827,13 +860,16 @@ export class X402Requester {
     const started = Date.now();
     let payerKey: PayerKey | null = null;
     try {
-      const payerAddress = this.deps.provider ? await this.deps.provider.address(selected.network) : "";
+      // Lightning has no payer address: the proof is the preimage, checked before the payment was sent.
+      const payerAddress =
+        this.deps.provider && chainInfo(selected.network)?.family !== "lightning" ? await this.deps.provider.address(selected.network) : "";
       payerKey = payerKeyOf(payment.payload, selected, payerAddress);
     } catch (err) {
       warnings.push(`Could not read the payer key from the signed payment (${(err as Error).message}); the chain cannot be checked.`);
     }
-    const reserved = selected.priceMicros!;
     const currency = selected.currency ?? "USD";
+    // Lightning counts the routing fee allowance too (the wallet's actual fee is not known here).
+    const reserved = SpendGuard.charge(cfg, selected.priceMicros!, currency);
     this.deps.guard.record(reserved, currency);
     await this.log({
       time: new Date().toISOString(),
@@ -841,7 +877,7 @@ export class X402Requester {
       url: input.url,
       provider: this.deps.provider?.id,
       network: selected.network,
-      price: `${formatMicros(reserved)} ${selected.assetInfo?.symbol ?? "USDC"}`,
+      price: formatAssetAmount(selected.priceMicros!, selected.assetInfo ?? { symbol: "USDC" }),
       payTo: selected.payTo,
       payer_key: payerKey ? { type: payerKey.family === "evm" ? "authorization_nonce" : "payer_signature", value: payerKey.key } : null,
     });
@@ -921,6 +957,9 @@ export class X402Requester {
         }
       } else if (!wk) {
         warnings.push("The seller does not publish Delivery Receipt keys, so the same payment was not re-sent.");
+      if (chainInfo(selected.network)?.family === "lightning") {
+        warnings.push("Lightning payments have no refund: the preimage is the proof of payment, to take up with the seller.");
+      }
       }
     } else if (chain.settlement === "not_found") {
       status = "rejected_by_seller";

@@ -18,6 +18,10 @@ export interface SpendConfig {
   /** Limits for JPY assets (JPYC), in JPY. Counted apart from the USD limits: no exchange rate is applied. */
   perCallMaxJpy: string;
   perSessionMaxJpy: string;
+  /** Lightning, in sats: the invoice amount per payment, the routing fee counted per payment, and the 24-hour total (fees included). */
+  perCallMaxSats: string;
+  perCallMaxFeeSats: string;
+  perSessionMaxSats: string;
   allowedHosts: string[];
   network: NetworkMode;
   /** Seller Probe: stop when its latest paid verdict is not_delivered (block), only report it (warn), or skip it (off). */
@@ -35,6 +39,9 @@ export const DEFAULT_CONFIG: SpendConfig = {
   perSessionMaxUsd: "1.00",
   perCallMaxJpy: "15",
   perSessionMaxJpy: "150",
+  perCallMaxSats: "150",
+  perCallMaxFeeSats: "10",
+  perSessionMaxSats: "1500",
   allowedHosts: [],
   network: "testnet",
   probeMode: "block",
@@ -77,6 +84,9 @@ export function validateConfig(raw: unknown): SpendConfig {
     perSessionMaxUsd: String(r.perSessionMaxUsd ?? DEFAULT_CONFIG.perSessionMaxUsd),
     perCallMaxJpy: String(r.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy),
     perSessionMaxJpy: String(r.perSessionMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy),
+    perCallMaxSats: String(r.perCallMaxSats ?? DEFAULT_CONFIG.perCallMaxSats),
+    perCallMaxFeeSats: String(r.perCallMaxFeeSats ?? DEFAULT_CONFIG.perCallMaxFeeSats),
+    perSessionMaxSats: String(r.perSessionMaxSats ?? DEFAULT_CONFIG.perSessionMaxSats),
     allowedHosts: (r.allowedHosts ?? DEFAULT_CONFIG.allowedHosts) as string[],
     network: (r.network ?? DEFAULT_CONFIG.network) as NetworkMode,
     probeMode: mode(r.probeMode, "probeMode", DEFAULT_CONFIG.probeMode),
@@ -88,6 +98,9 @@ export function validateConfig(raw: unknown): SpendConfig {
   parseUsdToMicros(cfg.perSessionMaxUsd);
   parseUsdToMicros(cfg.perCallMaxJpy);
   parseUsdToMicros(cfg.perSessionMaxJpy);
+  parseUsdToMicros(cfg.perCallMaxSats);
+  parseUsdToMicros(cfg.perCallMaxFeeSats);
+  parseUsdToMicros(cfg.perSessionMaxSats);
   if (!Array.isArray(cfg.allowedHosts) || cfg.allowedHosts.some((h) => typeof h !== "string")) {
     throw new Error("allowedHosts must be an array of host names");
   }
@@ -111,6 +124,9 @@ export const ENV_KEYS: Record<keyof SpendConfig, string> = {
   perSessionMaxUsd: "X402_PER_SESSION_MAX_USD",
   perCallMaxJpy: "X402_PER_CALL_MAX_JPY",
   perSessionMaxJpy: "X402_PER_SESSION_MAX_JPY",
+  perCallMaxSats: "X402_PER_CALL_MAX_SATS",
+  perCallMaxFeeSats: "X402_PER_CALL_MAX_FEE_SATS",
+  perSessionMaxSats: "X402_PER_SESSION_MAX_SATS",
   allowedHosts: "X402_ALLOWED_HOSTS",
   network: "X402_NETWORK",
   probeMode: "X402_PROBE_MODE",

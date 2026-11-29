@@ -55,7 +55,7 @@ describe("asset list (chain × asset)", () => {
     // Bridged USDC.e on Polygon is not EIP-3009 compatible, and no official USDT exists on Base: neither is listed.
     expect(knownAsset(POLYGON, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174")).toBeUndefined();
     expect(CHAINS[BASE].assets.map((a) => a.symbol)).toEqual(["USDC"]);
-    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)");
+    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon), BTC (Lightning)");
   });
 
   it("prices JPYC in JPYC and USDC in dollars", () => {

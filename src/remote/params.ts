@@ -20,6 +20,9 @@ export interface RemoteParams {
   dailyMaxUsd: string;
   perCallMaxJpy: string;
   dailyMaxJpy: string;
+  perCallMaxSats?: string;
+  perCallMaxFeeSats?: string;
+  dailyMaxSats?: string;
 }
 
 export class ParamError extends Error {}
@@ -30,7 +33,7 @@ function lowerOnly(v: string | null, def: string, name: string): string {
   try {
     micros = parseUsdToMicros(v.trim());
   } catch {
-    throw new ParamError(`"${name}" must be an amount like ${name.endsWith("_jpy") ? "10" : "0.05"}.`);
+    throw new ParamError(`"${name}" must be an amount like ${name.endsWith("_jpy") || name.endsWith("_sats") ? "10" : "0.05"}.`);
   }
   if (micros <= 0n) throw new ParamError(`"${name}" must be more than 0.`);
   return micros < parseUsdToMicros(def) ? v.trim() : def;
@@ -44,6 +47,9 @@ export function parseParams(url: URL): RemoteParams {
     dailyMaxUsd: lowerOnly(q.get("daily"), DEFAULT_CONFIG.perSessionMaxUsd, "daily"),
     perCallMaxJpy: lowerOnly(q.get("max_jpy"), DEFAULT_CONFIG.perCallMaxJpy, "max_jpy"),
     dailyMaxJpy: lowerOnly(q.get("daily_jpy"), DEFAULT_CONFIG.perSessionMaxJpy, "daily_jpy"),
+    perCallMaxSats: lowerOnly(q.get("max_sats"), DEFAULT_CONFIG.perCallMaxSats, "max_sats"),
+    perCallMaxFeeSats: lowerOnly(q.get("max_fee_sats"), DEFAULT_CONFIG.perCallMaxFeeSats, "max_fee_sats"),
+    dailyMaxSats: lowerOnly(q.get("daily_sats"), DEFAULT_CONFIG.perSessionMaxSats, "daily_sats"),
   };
   const network = q.get("network")?.trim();
   if (network) {
@@ -76,6 +82,9 @@ export function configFor(p: RemoteParams): SpendConfig {
     // Records from before JPY limits existed have none: the defaults apply.
     perCallMaxJpy: p.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy,
     perSessionMaxJpy: p.dailyMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy,
+    perCallMaxSats: p.perCallMaxSats ?? DEFAULT_CONFIG.perCallMaxSats,
+    perCallMaxFeeSats: p.perCallMaxFeeSats ?? DEFAULT_CONFIG.perCallMaxFeeSats,
+    perSessionMaxSats: p.dailyMaxSats ?? DEFAULT_CONFIG.perSessionMaxSats,
   };
 }
 
@@ -89,5 +98,8 @@ export function paramsQuery(p: RemoteParams): string {
   q.set("daily", p.dailyMaxUsd);
   if (p.perCallMaxJpy) q.set("max_jpy", p.perCallMaxJpy);
   if (p.dailyMaxJpy) q.set("daily_jpy", p.dailyMaxJpy);
+  if (p.perCallMaxSats) q.set("max_sats", p.perCallMaxSats);
+  if (p.perCallMaxFeeSats) q.set("max_fee_sats", p.perCallMaxFeeSats);
+  if (p.dailyMaxSats) q.set("daily_sats", p.dailyMaxSats);
   return q.toString();
 }

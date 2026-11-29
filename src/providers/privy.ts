@@ -80,7 +80,7 @@ export class PrivyProvider implements WalletProvider {
 
   async address(chain: string): Promise<string> {
     assertChain(this, chain);
-    return (await this.wallet(CHAINS[chain].family)).address;
+    return (await this.wallet(CHAINS[chain].family as "evm" | "solana")).address;
   }
 
   async usdcBalance(chain: string): Promise<string> {

@@ -1,5 +1,5 @@
 import { onchainUsdcBalance, testnetFundingNotes } from "../balance.js";
-import { BASE, BASE_SEPOLIA, CHAINS, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
+import { BASE, BASE_SEPOLIA, CHAINS, LNBTC, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
 import { ProviderConfigError, assertChain } from "../providers/types.js";
 /**
  * The owner's own wallets, known only by their public addresses from the connection URL.
@@ -17,7 +17,7 @@ export class AddressWallet {
      * MetaMask for Base and Polygon). The `base` address in the URL is the EVM address, used on Polygon too.
      */
     chains() {
-        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON];
+        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON, LNBTC];
     }
     /**
      * Order of preference when a seller takes several chains at the same price: chains whose address is
@@ -29,10 +29,16 @@ export class AddressWallet {
     }
     /** Whether the connection URL fixes the paying address for this chain. */
     knows(chain) {
-        return CHAINS[chain]?.family === "solana" ? !!this.p.solana : !!this.p.base;
+        const family = CHAINS[chain]?.family;
+        // Lightning has no payer address: the user pays from any wallet on the approval page.
+        if (family === "lightning")
+            return false;
+        return family === "solana" ? !!this.p.solana : !!this.p.base;
     }
     async address(chain) {
         assertChain(this, chain);
+        if (CHAINS[chain].family === "lightning")
+            throw new ProviderConfigError("Lightning has no wallet address: the user pays the invoice from their own Lightning wallet.");
         const a = CHAINS[chain].family === "solana" ? this.p.solana : this.p.base;
         if (!a) {
             throw new ProviderConfigError("This connection has no wallet address: the user picks the wallet on the approval page when paying. " +

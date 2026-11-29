@@ -6,6 +6,9 @@ const SOLANA_WEB3 = {
     src: "https://cdn.jsdelivr.net/npm/@solana/web3.js@1.99.0/lib/index.iife.min.js",
     integrity: "sha384-DjHoHg45N+L5RZPO5p+uK874TyHExfoonwFDUKKpozAERZGg+SY8y+ntxvWd672b",
 };
+// Bitcoin Connect (Alby): connects a WebLN / NWC wallet in the browser and pays the invoice; its modal also shows the
+// invoice as a QR code for other wallets. Pinned; the wallet connection stays in the browser.
+const BITCOIN_CONNECT = "https://cdn.jsdelivr.net/npm/@getalby/bitcoin-connect@3.12.3/+esm";
 const esc = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export function messagePage(title, text) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -32,6 +35,7 @@ export function approvalPage(rec, origin) {
         testnet: chain.testnet,
         expiresAt: rec.expiresAt,
         phantom: family === "solana" ? phantomBrowseLink(pageUrl, origin) : null,
+        bitcoinConnect: family === "lightning" ? BITCOIN_CONNECT : null,
     };
     const json = JSON.stringify(d).replace(/</g, "\\u003c");
     return `<!doctype html>
@@ -55,6 +59,13 @@ ${APPROVAL_FONTS}
 <div class="r"><dt>API</dt><dd id="url"></dd></div>
 </dl>
 <p id="testnet" class="warn" hidden>Testnet: no real money moves.</p>
+<div id="ln" hidden>
+<p class="lead" id="lnfee"></p>
+<p class="lead">Paid from another wallet (by QR code or the invoice below)? Paste the preimage it shows:</p>
+<textarea id="lninvoice" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
+<input id="lnpreimage" placeholder="preimage (64 hex characters)" autocomplete="off" style="width:100%;margin-top:8px;font:13px ui-monospace,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
+<div class="btns"><button id="lnsend"><span>Send preimage</span></button></div>
+</div>
 <div class="btns"><button id="reject">Reject</button><button id="approve"><span>Sign</span></button></div>
 <p id="msg"></p>
 <a id="applink" class="applink" hidden>On a phone: open in the Phantom app</a>
@@ -67,9 +78,10 @@ const short = (a) => (a && a.length > 16 ? a.slice(0, 6) + "…" + a.slice(-6) :
 const setFull = (id, text, full) => { $(id).textContent = text; if (full) $(id).title = full; };
 $("host").textContent = new URL(d.url).host;
 $("amount").textContent = d.amount;
-$("chain").textContent = "on " + d.chainName;
+$("chain").textContent = d.family === "lightning" ? "on Lightning (+ routing fee)" : "on " + d.chainName;
+if (d.family === "lightning") { $("approve").querySelector("span").textContent = "Pay"; }
 setFull("to", short(d.to), d.to);
-setFull("from", d.address ? short(d.address) : "The wallet you connect", d.address);
+setFull("from", d.family === "lightning" ? "Your Lightning wallet" : d.address ? short(d.address) : "The wallet you connect", d.address);
 setFull("url", new URL(d.url).pathname, d.url);
 $("testnet").hidden = !d.testnet;
 const sol = (window.phantom && window.phantom.solana) || window.solana;
@@ -136,6 +148,44 @@ async function connectEvm() {
     return { signature: await eth.request({ method: "eth_signTypedData_v4", params: [acct, req.typedData] }) };
   };
 }
+async function sha256Hex(hexStr) {
+  const bytes = new Uint8Array(hexStr.match(/../g).map((h) => parseInt(h, 16)));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+let lnSent = false;
+async function sendPreimage(req, preimage) {
+  if (lnSent) return;
+  preimage = String(preimage || "").trim().toLowerCase();
+  // Checked here and again on the server: only a preimage that hashes to the invoice's payment hash is sent.
+  if (!/^[0-9a-f]{64}$/.test(preimage) || (await sha256Hex(preimage)) !== req.paymentHash) {
+    msg("That preimage does not match this invoice. Nothing was sent to the seller.", "err");
+    return;
+  }
+  lnSent = true;
+  $("lnsend").disabled = true;
+  msg("Paid. Getting the data…");
+  const r = await post("sign", { signature: preimage });
+  if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
+  else finish("Paid, but the seller did not deliver (" + r.status + "). Lightning has no refund; the proof of payment is kept. Go back to Claude and say you approved.", "err");
+}
+async function payLightning() {
+  msg("Preparing the invoice…");
+  const req = await post("build", {});
+  $("ln").hidden = false;
+  $("lninvoice").value = req.invoice;
+  $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit. Lightning payments cannot be refunded.";
+  $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
+  msg("Pay the invoice in your wallet…");
+  try {
+    const bc = await import(d.bitcoinConnect);
+    bc.init({ appName: "AgentPay402" });
+    // onPaid fires only for a WebLN payment; a QR payment from another wallet is finished with the preimage field.
+    bc.launchPaymentModal({ invoice: req.invoice, onPaid: (res) => sendPreimage(req, res && res.preimage).catch((e) => msg(e.message, "err")) });
+  } catch (e) {
+    msg("Could not open the wallet connector (" + (e && e.message ? e.message : e) + "). Pay the invoice from your wallet and paste the preimage.", "err");
+  }
+}
 $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }
   catch (e) { msg(e.message, "err"); }
@@ -143,6 +193,7 @@ $("reject").onclick = async () => {
 $("approve").onclick = async () => {
   $("approve").disabled = true;
   try {
+    if (d.family === "lightning") { await payLightning(); return; }
     msg("Checking your wallet…");
     const sign = d.family === "solana" ? await connectSolana() : await connectEvm();
     msg("Preparing the payment…");

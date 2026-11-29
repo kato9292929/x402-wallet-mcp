@@ -51,8 +51,9 @@ export function registerReadOnlyTools(register, ctx) {
     const pickChains = (chain) => {
         if (!provider)
             throw new Error(NO_WALLET);
+        // Lightning has no address or token balance to read.
         if (!chain)
-            return provider.chains();
+            return provider.chains().filter((c) => CHAINS[c]?.family !== "lightning");
         const c = normalizeNetwork(chain);
         if (!provider.chains().includes(c)) {
             throw new Error(`${provider.id} wallet does not support ${c} right now. Supported: ${provider.chains().join(", ")}`);
