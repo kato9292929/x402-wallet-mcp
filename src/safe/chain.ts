@@ -127,6 +127,16 @@ export interface FindOptions {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * EIP-3009: whether the payer's authorization nonce has been used on the token (authorizationState). One eth_call,
+ * answered by RPCs that refuse log searches: true means the transfer happened, false that it has not (yet).
+ */
+export async function authorizationUsed(k: PayerKey, rpc: RpcCall = defaultRpc): Promise<boolean> {
+  const data = `0xe94a0102${k.payer.toLowerCase().replace(/^0x/, "").padStart(64, "0")}${k.key.replace(/^0x/, "").padStart(64, "0")}`;
+  const r = await rpc<string>(k.network, "eth_call", [{ to: k.asset, data }, "latest"]);
+  return BigInt(r.result || "0x0") !== 0n;
+}
+
 /** Permit2: only the seller's settlement transaction can be checked, by its Transfer payer -> payTo of `amount`. */
 async function findPermit2(k: PayerKey, headerTx: string | null, o: Required<Omit<FindOptions, "rpc">> & { rpc: RpcCall }): Promise<ChainResult> {
   if (!headerTx) return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: null };

@@ -201,3 +201,44 @@ describe("approval links in JPYC", () => {
     expect(without.needs.map((n: any) => n.field)).toEqual(["path_params.ticker"]);
   });
 });
+
+describe("an outcome the chain could not confirm", () => {
+  const ID = "a".repeat(32);
+  const PAYER = "0xC67d94504696960bA0f2e7C3FeE703950734c00A";
+  const seed = async (landBy: number) => {
+    const store = memoryStore();
+    const key = { network: POLYGON, family: "evm", payer: PAYER, key: "0x" + "8c".repeat(32), payTo: PAY_TO, asset: POLYGON_USDC, amount: { $big: "5000" } };
+    await store.set(`ap:t:${ID}`, { rec: { id: ID, payer: PAYER, network: POLYGON, input: { url: "https://seller.test/x" } }, payerKey: JSON.stringify(key), priceMicros: "5000", sentAt: 0, landBy }, 3600);
+    await store.set(`ap:s:${PAYER}`, [{ t: Date.now(), m: "5000" }], 3600);
+    await store.set(`ap:r:${ID}`, { url: "https://seller.test/x", status: "unconfirmed", http_status: 502, paid: null, settlement: "unknown" }, 3600);
+    return store;
+  };
+  const deps = (store: any, used: boolean): FlowDeps => ({
+    store,
+    requesterOverrides: {
+      findPayment: async () => ({ settlement: "unknown", tx: null, transferred: null, headerTxMatched: null }),
+      authorizationUsed: async () => used,
+    },
+  });
+
+  it("is checked again: an authorization never used that can no longer land is not paid, and leaves the 24-hour total", async () => {
+    const store = await seed(Date.now() - 1000);
+    const { getResult } = await import("../src/remote/payments.js");
+    const r: any = await getResult(ID, deps(store, false));
+    expect(r).toMatchObject({ status: "rejected_by_seller", paid: false, settlement: "not_found" });
+    const spent = ((await store.get(`ap:s:${PAYER}`)) as { m: string }[]).reduce((a, e) => a + BigInt(e.m), 0n);
+    expect(spent).toBe(0n);
+  });
+
+  it("stays unconfirmed while the authorization can still land", async () => {
+    const store = await seed(Date.now() + 60_000);
+    const { getResult } = await import("../src/remote/payments.js");
+    expect(await getResult(ID, deps(store, false))).toMatchObject({ status: "unconfirmed", paid: null });
+  });
+
+  it("becomes paid when the authorization was used", async () => {
+    const store = await seed(Date.now() - 1000);
+    const { getResult } = await import("../src/remote/payments.js");
+    expect(await getResult(ID, deps(store, true))).toMatchObject({ status: "not_delivered", paid: true, settlement: "verified" });
+  });
+});

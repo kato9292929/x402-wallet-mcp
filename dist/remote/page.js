@@ -158,6 +158,7 @@ $("approve").onclick = async () => {
     msg("Paying…");
     const r = await post("sign", signed);
     if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
+    else if (r.status === "unconfirmed") finish("Sent, but whether the payment landed could not be confirmed yet, so it is not shown as paid. Go back to Claude and say you approved: it is checked again there.", "");
     else if (r.status === "processing") finish("Sent. The seller has not answered yet, so the result will be checked later. Go back to Claude and say you approved.", "");
     else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + (r.wallet_changes ? " · " + r.wallet_changes : "") + ". Go back to Claude and say you approved.", r.paid === false ? "" : "err");
   } catch (e) {

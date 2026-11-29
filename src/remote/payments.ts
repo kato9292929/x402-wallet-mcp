@@ -21,7 +21,7 @@ import { decide, describeCandidate, exampleConditions, findCandidates, rankByRec
 import { lookupProbe } from "../safe/probe.js";
 import { SUCCESS_TTL_MS, verifiedFamily, type SuccessRecord } from "../safe/known.js";
 import { SpendGuard } from "../limits.js";
-import { findPayment as defaultFindPayment, payerKeyOf, type ChainResult, type PayerKey } from "../safe/chain.js";
+import { authorizationUsed, findPayment as defaultFindPayment, payerKeyOf, type ChainResult, type PayerKey } from "../safe/chain.js";
 import {
   activeFeePayerRefusals,
   activeRefusals,
@@ -447,7 +447,8 @@ export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: s
 
 export async function getResult(id: string, deps: FlowDeps) {
   if (!/^[0-9a-f]{32}$/.test(id)) return { request_id: id, status: "unknown", message: "No such request." };
-  const r = await deps.store.get<Record<string, unknown>>(K.result(id));
+  let r = await deps.store.get<Record<string, unknown>>(K.result(id));
+  if (r && r.settlement === "unknown" && r.paid === null) r = (await recheckUnconfirmed(id, r, deps)) ?? r;
   if (r) {
     const done = r.status === "fulfilled" || r.status === "recovered_by_retry";
     return { request_id: id, ...r, ...(done ? { next_step: RESULT_NEXT_STEP } : {}) };
@@ -484,10 +485,12 @@ export async function pageRecord(id: string, token: string | null, deps: FlowDep
 }
 
 async function finishWith(rec: PendingRecord, result: Record<string, unknown>, deps: FlowDeps) {
-  await deps.store.set(K.result(rec.id), result, RESULT_TTL_S);
+  // An outcome not confirmed on chain is kept for longer and checked again (the sent record stays for that).
+  const unconfirmed = result.settlement === "unknown" && result.paid === null;
+  await deps.store.set(K.result(rec.id), result, unconfirmed ? SENT_TTL_S : RESULT_TTL_S);
   await deps.store.del(K.pending(rec.id));
   await deps.store.del(K.build(rec.id));
-  await deps.store.del(K.sent(rec.id));
+  if (!unconfirmed) await deps.store.del(K.sent(rec.id));
   for (const key of [...(rec.countKeys ?? [rec.countKey ?? rec.payer]).map(K.count), K.count(TOTAL_KEY)]) {
     const open = ((await deps.store.get<{ id: string; exp: number }[]>(key)) ?? []).filter((e) => e.id !== rec.id && e.exp > Date.now());
     await deps.store.set(key, open, PENDING_TTL_S);
@@ -1059,6 +1062,63 @@ async function resolveSent(id: string, deps: FlowDeps, now = false): Promise<Rec
       return result;
     }
     return waiting(`The seller did not answer. No transfer on chain yet; it can still land until ${new Date(s.landBy).toISOString()}. Ask again after that.`);
+  } finally {
+    await deps.store.del(`ap:x:${id}`);
+  }
+}
+
+/**
+ * Settles an outcome the chain could not confirm when it was paid (every RPC failed): the transfer found → paid;
+ * none and the payment can no longer land → not paid (and taken off the 24-hour total). EIP-3009 payments are
+ * read with authorizationState, which needs no log search. Until then the result stays unconfirmed.
+ */
+async function recheckUnconfirmed(id: string, r: Record<string, any>, deps: FlowDeps): Promise<Record<string, any> | null> {
+  const s = await deps.store.get<SentRecord>(K.sent(id));
+  if (!s?.payerKey) return null;
+  if (!(await deps.store.setIfAbsent(`ap:x:${id}`, Date.now(), 60))) return null;
+  try {
+    const key = fromJson<PayerKey>(s.payerKey);
+    const find = deps.requesterOverrides?.findPayment ?? ((k: PayerKey, h: string | null) => defaultFindPayment(k, h, { attempts: 1 }));
+    const headerTx = typeof r.payment?.settlement_header?.transaction === "string" ? r.payment.settlement_header.transaction : null;
+    const chain: ChainResult = await find(key, headerTx);
+    let used: boolean | null = chain.settlement === "verified" ? true : null;
+    if (used === null && key.family === "evm" && !key.key.startsWith("permit2:")) {
+      try {
+        used = await (deps.requesterOverrides?.authorizationUsed ?? authorizationUsed)(key);
+      } catch {
+        used = null;
+      }
+    }
+    const delivered = r.http_status === 200;
+    let next: Record<string, any> | null = null;
+    if (used === true) {
+      const tx = chain.tx ? { network: s.rec.network, tx: chain.tx, explorer: CHAINS[s.rec.network]?.explorerTx(chain.tx) } : r.tx ?? null;
+      next = {
+        ...r,
+        status: delivered ? r.status : "not_delivered",
+        paid: true,
+        settlement: "verified",
+        tx,
+        message: delivered ? r.message : "Checked again on chain: the transfer happened, and the seller did not deliver. Paid and not delivered.",
+      };
+    } else if ((used === false || chain.settlement === "not_found") && Date.now() > s.landBy) {
+      await addSpent(deps.store, s.rec.payer, -BigInt(s.priceMicros), s.currency ?? "USD");
+      next = {
+        ...r,
+        status: delivered ? r.status : "rejected_by_seller",
+        paid: false,
+        settlement: "not_found",
+        message: delivered
+          ? "Checked again on chain: no transfer happened (delivered without settlement). Nothing was paid."
+          : "Checked again on chain: the payment was never used and can no longer land. Nothing was paid.",
+      };
+    }
+    if (!next) return null;
+    next.warnings = (Array.isArray(r.warnings) ? r.warnings : []).filter((w: string) => !/could not be confirmed on chain/.test(w));
+    if (!next.warnings.length) delete next.warnings;
+    await deps.store.set(K.result(id), next, RESULT_TTL_S);
+    await deps.store.del(K.sent(id));
+    return next;
   } finally {
     await deps.store.del(`ap:x:${id}`);
   }
