@@ -4,6 +4,7 @@
  */
 /** Paid and delivered through AgentPay402, checked on chain. The front page lists the same entries. */
 export const VERIFIED_PAYMENTS = [
+    { name: "Kakerapetit", host: "api.kakerapetit.dev", category: "Japanese company fundamentals (EDINET)", endpoint: "POST /v1/jp-company/snapshot", network: "polygon", asset: "JPYC", priceUsd: "0.75", tx: "https://polygonscan.com/tx/0xe35d7e6c29c86b85a62ac68c86e667623d61cf25b00530702965b485edb7a92c" },
     { name: "JIN (JPYC gateway)", host: "jpyc.x402jp.com", category: "Japan food inflation index", endpoint: "GET /jin/series", network: "polygon", asset: "JPYC", priceUsd: "2", tx: "https://polygonscan.com/tx/0xea2b4e02d6be9e87b598842276b72e0d2a04f093f8123666cca8b112a0c8f465" },
     { name: "Onchain Stock Data (JPYC gateway)", host: "jpyc.x402jp.com", category: "Japanese stock catalyst", endpoint: "GET /osd/catalyst/{ticker}", network: "polygon", asset: "JPYC", priceUsd: "1", tx: "https://polygonscan.com/tx/0x6af00665ca85a35e647ec0c6f3a28b8ceea8fa772690b54c616548489fa16ba1" },
     { name: "Agent Data", host: "agent-data-api.agentdata.workers.dev", category: "Contract opportunities", endpoint: "GET /v1/contracts/opportunities", network: "base", asset: "USDC", priceUsd: "0.01", tx: "https://basescan.org/tx/0xe9baa1000060c93d79ebacc35a3db894f52e2671ba93e78222e846652042372f" },

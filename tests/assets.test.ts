@@ -242,3 +242,52 @@ describe("an outcome the chain could not confirm", () => {
     expect(await getResult(ID, deps(store, true))).toMatchObject({ status: "not_delivered", paid: true, settlement: "verified" });
   });
 });
+
+describe("an unconfirmed Solana payment", () => {
+  const ID = "b".repeat(32);
+  const PAYER = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+  const seed = async (landBy: number) => {
+    const store = memoryStore();
+    const key = { network: SOLANA, family: "solana", payer: PAYER, key: "5".repeat(87), payTo: PAY_TO, asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: { $big: "5000" } };
+    await store.set(`ap:t:${ID}`, { rec: { id: ID, payer: PAYER, network: SOLANA, input: { url: "https://seller.test/x" } }, payerKey: JSON.stringify(key), priceMicros: "5000", sentAt: 0, landBy }, 3600);
+    await store.set(`ap:r:${ID}`, { url: "https://seller.test/x", status: "unconfirmed", http_status: 502, paid: null, settlement: "unknown" }, 3600);
+    return store;
+  };
+  const deps = (store: any, settlement: "unknown" | "not_found" | "verified"): FlowDeps => ({
+    store,
+    requesterOverrides: {
+      findPayment: async () => ({ settlement, tx: settlement === "verified" ? "sig" : null, transferred: null, headerTxMatched: null }),
+    },
+  });
+
+  it("stays unconfirmed while the chain cannot be read, even after its blockhash expired", async () => {
+    const { getResult } = await import("../src/remote/payments.js");
+    expect(await getResult(ID, deps(await seed(Date.now() - 1000), "unknown"))).toMatchObject({ status: "unconfirmed", paid: null });
+  });
+
+  it("is not paid when no transaction is found and its blockhash has expired; unconfirmed before that", async () => {
+    const { getResult } = await import("../src/remote/payments.js");
+    expect(await getResult(ID, deps(await seed(Date.now() + 60_000), "not_found"))).toMatchObject({ status: "unconfirmed", paid: null });
+    expect(await getResult(ID, deps(await seed(Date.now() - 1000), "not_found"))).toMatchObject({ status: "rejected_by_seller", paid: false });
+  });
+
+  it("is paid when its transaction is found", async () => {
+    const { getResult } = await import("../src/remote/payments.js");
+    expect(await getResult(ID, deps(await seed(Date.now() - 1000), "verified"))).toMatchObject({ status: "not_delivered", paid: true });
+  });
+});
+
+describe("after the full result is gone", () => {
+  const ID = "c".repeat(32);
+  it("says the record expired and what became of the payment, not that it was never approved", async () => {
+    const { getResult } = await import("../src/remote/payments.js");
+    const store = memoryStore();
+    await store.set(`ap:d:${ID}`, { issued: true, status: "rejected_by_seller", paid: false }, 3600);
+    const r: any = await getResult(ID, { store });
+    expect(r).toMatchObject({ status: "record_expired", outcome: "rejected_by_seller", paid: false });
+    expect(r.message).toMatch(/no longer kept \(30 minutes\).*nothing was paid/);
+    await store.set(`ap:d:${ID}`, { issued: true }, 3600);
+    expect(await getResult(ID, { store })).toMatchObject({ status: "expired", paid: false, message: expect.stringMatching(/expired without being approved/) });
+    expect(await getResult("d".repeat(32), { store })).toMatchObject({ status: "unknown", paid: null });
+  });
+});
