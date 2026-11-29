@@ -33,7 +33,7 @@ export function showUserForApproval(
         ]
       : []),
     ...(pay.jpy
-      ? ["   JPYC payments count against their own limits in yen (per payment and per 24 hours), apart from the dollar limits."]
+      ? ["   JPYC payments count against their own limits in JPYC (per payment and per 24 hours), apart from the dollar limits."]
       : []),
     ...(family === "solana" ? ["   On a phone, open the Phantom app link instead, to sign in the Phantom app."] : []),
     '3. Come back here and say "approved". Claude then fetches the result and shows you the data.',

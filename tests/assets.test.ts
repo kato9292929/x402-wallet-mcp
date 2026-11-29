@@ -58,7 +58,7 @@ describe("asset list (chain × asset)", () => {
     expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)");
   });
 
-  it("prices JPYC in yen and USDC in dollars", () => {
+  it("prices JPYC in JPYC and USDC in dollars", () => {
     const [u, j] = parse([usdcBase("10000"), jpycPolygon(2)]);
     expect(u).toMatchObject({ currency: "USD", priceMicros: 10000n });
     expect(j).toMatchObject({ currency: "JPY", priceMicros: 2_000_000n });
@@ -183,7 +183,7 @@ describe("approval links in JPYC", () => {
     expect(r.payment).toMatchObject({ network: POLYGON, chain: "Polygon", asset: "JPYC", price: "2.00 JPYC", sign_with: "Rabby / MetaMask" });
     expect(r.payment.priceUsd).toBeUndefined();
     expect(r.show_user).toMatch(/in JPYC on Polygon/);
-    expect(r.show_user).toMatch(/JPYC payments count against their own limits in yen/);
+    expect(r.show_user).toMatch(/JPYC payments count against their own limits in JPYC/);
   });
 
   it("buy_data finds our JPYC gateway for a Japanese request that names JPYC", async () => {
