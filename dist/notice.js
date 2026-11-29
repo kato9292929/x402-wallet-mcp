@@ -25,6 +25,7 @@ export function showUserForApproval(family, pay = {}) {
         ...(family === "lightning"
             ? [
                 "   Your wallet adds a routing fee on top of the price. Lightning payments cannot be refunded: if the data does not arrive, the preimage is your proof of payment.",
+                "   Lightning has no payer address, so its 24-hour limit is counted per connection to Claude, not per wallet.",
             ]
             : []),
         ...(pay.permit2
