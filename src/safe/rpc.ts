@@ -14,7 +14,7 @@ export const PUBLIC_RPCS: Record<string, string[]> = {
   [BASE_SEPOLIA]: ["https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"],
   [SOLANA]: ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"],
   [SOLANA_DEVNET]: ["https://api.devnet.solana.com"],
-  [POLYGON]: ["https://polygon-bor-rpc.publicnode.com", "https://polygon-rpc.com", "https://1rpc.io/matic"],
+  [POLYGON]: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.gateway.tenderly.co"],
 };
 
 /** Env var holding the dedicated RPC for each network. */

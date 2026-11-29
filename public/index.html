@@ -116,9 +116,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;col
 .wordmark .via::before{content:"> ";color:#7ff0ff}
 .wordmark .via::after{content:"_";animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.paid-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:16px;overflow:hidden;
+.paid-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:16px;overflow:hidden;
 background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 .paid-col+.paid-col{border-left:1px solid var(--line)}
+@media (max-width:960px){.paid-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.paid-col:nth-child(3){grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}}
 .paid-col ul{list-style:none}
 .paid-head{display:flex;justify-content:space-between;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .paid-head span:first-child{color:var(--ink)}
@@ -488,6 +489,33 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             <div class="api-side">
               <a class="paid" href="https://solscan.io/tx/4LdXkP2H4gaMnTME1F7RD8Xs8GttMb6Gw3ZTJ6c8Hy5fYaPHE3uGQjaZ47XY3UnZ3dZ7V6SHunzpfG9gQazfdHo2" rel="noopener" target="_blank">Paid ↗</a>
               <span class="api-price">0.005 USDC</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div class="paid-col">
+        <p class="paid-head"><span>Polygon</span><span>Rabby / MetaMask</span></p>
+        <ul>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">JIN (JPYC gateway)</span>
+              <span class="api-sub">jpyc.x402jp.com · Japan food inflation index</span>
+              <code class="api-ep">GET /jin/series</code>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://polygonscan.com/tx/0xea2b4e02d6be9e87b598842276b72e0d2a04f093f8123666cca8b112a0c8f465" rel="noopener" target="_blank">Paid ↗</a>
+              <span class="api-price">2 JPYC</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">Onchain Stock Data (JPYC gateway)</span>
+              <span class="api-sub">jpyc.x402jp.com · Japanese stock catalyst</span>
+              <code class="api-ep">GET /osd/catalyst/{ticker}</code>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://polygonscan.com/tx/0x6af00665ca85a35e647ec0c6f3a28b8ceea8fa772690b54c616548489fa16ba1" rel="noopener" target="_blank">Paid ↗</a>
+              <span class="api-price">1 JPYC</span>
             </div>
           </li>
         </ul>

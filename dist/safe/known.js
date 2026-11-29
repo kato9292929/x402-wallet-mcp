@@ -4,6 +4,8 @@
  */
 /** Paid and delivered through AgentPay402, checked on chain. The front page lists the same entries. */
 export const VERIFIED_PAYMENTS = [
+    { name: "JIN (JPYC gateway)", host: "jpyc.x402jp.com", category: "Japan food inflation index", endpoint: "GET /jin/series", network: "polygon", asset: "JPYC", priceUsd: "2", tx: "https://polygonscan.com/tx/0xea2b4e02d6be9e87b598842276b72e0d2a04f093f8123666cca8b112a0c8f465" },
+    { name: "Onchain Stock Data (JPYC gateway)", host: "jpyc.x402jp.com", category: "Japanese stock catalyst", endpoint: "GET /osd/catalyst/{ticker}", network: "polygon", asset: "JPYC", priceUsd: "1", tx: "https://polygonscan.com/tx/0x6af00665ca85a35e647ec0c6f3a28b8ceea8fa772690b54c616548489fa16ba1" },
     { name: "Agent Data", host: "agent-data-api.agentdata.workers.dev", category: "Contract opportunities", endpoint: "GET /v1/contracts/opportunities", network: "base", asset: "USDC", priceUsd: "0.01", tx: "https://basescan.org/tx/0xe9baa1000060c93d79ebacc35a3db894f52e2671ba93e78222e846652042372f" },
     { name: "NZ Data", host: "nzdata.zakwins.workers.dev", category: "New Zealand working days", endpoint: "GET /nz/working-days", network: "base", asset: "USDC", priceUsd: "0.002", tx: "https://basescan.org/tx/0xd51cc1a2c54250718530493ee4875316b7725f4b3bbcb5ddab82a6beb05b64c6" },
     { name: "WebberSites", host: "api.webbersites.com", category: "Data API", network: "base", asset: "USDC", priceUsd: "0.001", tx: "https://basescan.org/tx/0xc6f80351e8513659f0622c432903ea32e0a9e2ece3a744a98969d9237fa4d611" },
