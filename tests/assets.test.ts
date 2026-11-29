@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE, CHAINS, POLYGON, SOLANA, knownAsset, parseUsdToMicros, supportedAssetsText } from "../src/chains.js";
+import { BASE, CHAINS, KAIA, POLYGON, SOLANA, knownAsset, parseUsdToMicros, supportedAssetsText } from "../src/chains.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { SpendGuard, SpendLimitError } from "../src/limits.js";
 import { configFor, parseParams } from "../src/remote/params.js";
@@ -55,7 +55,11 @@ describe("asset list (chain × asset)", () => {
     // Bridged USDC.e on Polygon is not EIP-3009 compatible, and no official USDT exists on Base: neither is listed.
     expect(knownAsset(POLYGON, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174")).toBeUndefined();
     expect(CHAINS[BASE].assets.map((a) => a.symbol)).toEqual(["USDC"]);
-    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon), BTC (Lightning)");
+    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon, Kaia), BTC (Lightning)");
+    // Kaia: JPYC only, the same contract and domain as on Polygon (simulated on Kaia with chainId 8217).
+    expect(CHAINS[KAIA].assets.map((a) => a.symbol)).toEqual(["JPYC"]);
+    expect(knownAsset(KAIA, JPYC.toLowerCase())).toMatchObject({ symbol: "JPYC", decimals: 18, currency: "JPY", transfer: "eip3009", eip712: { name: "JPY Coin", version: "1" } });
+    expect(knownAsset(KAIA, "0xd077a400968890eacc75cdc901f0356c943e4fdb")).toBeUndefined();
   });
 
   it("prices JPYC in JPYC and USDC in dollars", () => {
@@ -64,10 +68,11 @@ describe("asset list (chain × asset)", () => {
     expect(j).toMatchObject({ currency: "JPY", priceMicros: 2_000_000n });
   });
 
-  // Reads the tokens on Polygon. Run with LIVE_RPC=1 (it needs network access to a Polygon RPC).
-  it.runIf(process.env.LIVE_RPC === "1")("matches name, version and decimals read from Polygon", async () => {
+  // Reads the tokens on Polygon and Kaia. Run with LIVE_RPC=1 (it needs network access to their RPCs).
+  it.runIf(process.env.LIVE_RPC === "1")("matches name, version and decimals read from Polygon and Kaia", async () => {
+    let rpc = process.env.POLYGON_RPC_URL || "https://polygon-bor-rpc.publicnode.com";
     const call = async (to: string, data: string) => {
-      const r = await fetch(process.env.POLYGON_RPC_URL || "https://polygon-bor-rpc.publicnode.com", {
+      const r = await fetch(rpc, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
@@ -82,6 +87,11 @@ describe("asset list (chain × asset)", () => {
     for (const a of CHAINS[POLYGON].assets) {
       expect(Number(BigInt(await call(a.address, "0x313ce567")))).toBe(a.decimals); // decimals()
       if (a.eip712) expect(str(await call(a.address, "0x06fdde03"))).toBe(a.eip712.name); // name()
+    }
+    rpc = process.env.KAIA_RPC_URL || "https://public-en.node.kaia.io";
+    for (const a of CHAINS[KAIA].assets) {
+      expect(Number(BigInt(await call(a.address, "0x313ce567")))).toBe(a.decimals);
+      if (a.eip712) expect(str(await call(a.address, "0x06fdde03"))).toBe(a.eip712.name);
     }
   });
 });
@@ -184,6 +194,13 @@ describe("approval links in JPYC", () => {
     expect(r.payment.priceUsd).toBeUndefined();
     expect(r.show_user).toMatch(/in JPYC on Polygon/);
     expect(r.show_user).toMatch(/JPYC payments count against their own limits in JPYC/);
+  });
+
+  it("pays JPYC on Kaia when the seller takes it there (Kaia's chain id in the approval)", async () => {
+    const kaia = { ...jpycPolygon(1), network: KAIA, amount: "1500000000000000000" };
+    const r: any = await requestPayment(params, { url: "https://api.k-agentpay.com/v1/airport/icn?lang=en", asset: "JPYC" }, ORIGIN, deps([usdcBase(), kaia]));
+    expect(r.status).toBe("awaiting_approval");
+    expect(r.payment).toMatchObject({ network: KAIA, chain: "Kaia", asset: "JPYC", price: "1.50 JPYC", sign_with: "Rabby / MetaMask" });
   });
 
   it("buy_data finds our JPYC gateway for a Japanese request that names JPYC", async () => {

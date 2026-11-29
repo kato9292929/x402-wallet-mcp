@@ -1,0 +1,855 @@
+{
+  "summary": {
+    "checked_at": "2026-11-29T16:46:11.011Z",
+    "candidates": 33,
+    "taking_jpyc_now": {
+      "endpoints": 18,
+      "hosts": 5
+    },
+    "by_chain": {
+      "Polygon": {
+        "endpoints": 14,
+        "hosts": 4
+      },
+      "Kaia": {
+        "endpoints": 4,
+        "hosts": 1
+      }
+    },
+    "listed_but_not_taking": 3
+  },
+  "sources": {
+    "cdp_bazaar": {
+      "scanned": 90550,
+      "total": 90547,
+      "scanned_at": "2026-11-29T16:45:30.403Z",
+      "jpyc_resources": 8
+    },
+    "polygon_facilitator": {
+      "discovery": "none (HTTP 404)"
+    },
+    "endpoint_x402jp": {
+      "snapshot": "2026-11-08T13:32:28.510Z",
+      "endpoints": 20000,
+      "on_jpyc_chains": 0,
+      "mentioning_jpyc": 11
+    },
+    "github": {
+      "searched": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29 x402",
+      "repos": [
+        "cipherwebllc/openpay",
+        "microchipgnu/frames-monorepo",
+        "k-agentpay/kaia-x402"
+      ]
+    }
+  },
+  "facilitators": {
+    "polygon": {
+      "supported": [
+        "eip155:137 exact"
+      ],
+      "signers": [
+        "0x76fcb8ae3365a487e6ea235386c1cf3abadeda60",
+        "0xfff23108338c218f895d75980e14688218d4e92a",
+        "0xd5dd012019c58882dd507a8b3fcbb7b62e9a24c3",
+        "0xf744e153ef63f7eee4a58e0f13761d16c2125ee3",
+        "0x153f3a70e4400c211d9b482b62ad721bb02f96f6",
+        "0x0a8b10fe8bd3072351600adef4796f3f7af72ab0",
+        "0x9523b120c75640469f1d16490da0388928229452",
+        "0x971b4079a618f72fa0f1792b07ed5923dfbf3500",
+        "0x99efc08bb42282716fb59d221792f5207f714c9d",
+        "0xf09a94831c18566781f70937f0996b96efe691c8",
+        "0xdcb0ac359025dc0db1e22e6d33f404e5c92a1564",
+        "0x42618f623ec19beff78de9dbbfb653bfeac05d09",
+        "0x3202643514d128ff0b4625d2682c0244cf58131c",
+        "0x11da3fe5ada6f5382ebe972f14c3585da4e65aea",
+        "0x135dfe729f9bbd7f88181e1b708d7506fd499140",
+        "0x29df60c005506aa325d7179f6e09eb4b4875dade",
+        "0xafdbfacb5ed691bf0bcfa660901f299ce9775489",
+        "0x5eab3d78264dab340340d6a37ff0836464ae5773",
+        "0xe5d4197efd5d03e3f30cbf11c0ff63eb95a0a656",
+        "0xbe5115800247405f020197bf473ebfd085a2c635",
+        "0xa1dcbdc2c34577acd4a1152a98807b2f281a112e",
+        "0x1e48ed59a502d0b324cdaf83362865b3ff49aba2",
+        "0xfac8edb989f1ba7f9dbb7a1233542d4e1fd6144f",
+        "0x9e281d4e26e1a4e7c27014e2ca8cee7f2d44fa52"
+      ]
+    },
+    "cdp": {
+      "supported": "HTTP 401 (needs a CDP API key)"
+    }
+  },
+  "results": [
+    {
+      "url": "https://api.kakerapetit.dev/v1/jp-company/snapshot",
+      "host": "api.kakerapetit.dev",
+      "method": "POST",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "750000000000000000",
+          "price_jpyc": 0.75,
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1"
+          }
+        }
+      ],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://api.kakerapetit.dev/v1/jp-company/governance",
+      "host": "api.kakerapetit.dev",
+      "method": "POST",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "1500000000000000000",
+          "price_jpyc": 1.5,
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1"
+          }
+        }
+      ],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://jpyc.x402jp.com/jin/series?from=2026-10-01&to=2026-10-28",
+      "host": "jpyc.x402jp.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "2000000000000000000",
+          "price_jpyc": 2,
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009"
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://api.k-agentpay.com/v1/airport/icn?lang=en",
+      "host": "api.k-agentpay.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:8217",
+          "chain": "Kaia",
+          "amount": "1500000000000000000",
+          "price_jpyc": 1.5,
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009",
+            "priceYen": 1.5
+          }
+        }
+      ],
+      "others": [
+        "eip155:8217:0xd077a400968890eacc75cdc901f0356c943e4fdb",
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://jpyc.x402jp.com/jin/movers?date=2026-09-16",
+      "host": "jpyc.x402jp.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009"
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://jpyc.x402jp.com/osd/catalyst/6339",
+      "host": "jpyc.x402jp.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "1000000000000000000",
+          "price_jpyc": 1,
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009"
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://api.k-agentpay.com/v1/seoul/subway?lang=en&station=Hongik+Univ.",
+      "host": "api.k-agentpay.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:8217",
+          "chain": "Kaia",
+          "amount": "1500000000000000000",
+          "price_jpyc": 1.5,
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009",
+            "priceYen": 1.5
+          }
+        }
+      ],
+      "others": [
+        "eip155:8217:0xd077a400968890eacc75cdc901f0356c943e4fdb",
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://api.k-agentpay.com/v1/seoul/now?lang=en&place=Myeongdong",
+      "host": "api.k-agentpay.com",
+      "method": "GET",
+      "sources": [
+        "cdp_bazaar"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:8217",
+          "chain": "Kaia",
+          "amount": "1500000000000000000",
+          "price_jpyc": 1.5,
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009",
+            "priceYen": 1.5
+          }
+        }
+      ],
+      "others": [
+        "eip155:8217:0xd077a400968890eacc75cdc901f0356c943e4fdb",
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://aegis-ai.xyz/api/d2a/briefing-jpyc",
+      "host": "aegis-ai.xyz",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 410,
+      "jpyc": [],
+      "others": [],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/japan-web3-directory/licensed",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/attest",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/stablecoin-payments",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/services",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/activity",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/transfers",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/balance",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/usdc/jpyc/supply",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://southpow.media/v1/price/JPYC",
+      "host": "southpow.media",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://gateway.open-pay.jp/api/consult",
+      "host": "gateway.open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "endpoint_x402jp",
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "eip155:5042:0x3600000000000000000000000000000000000000"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/demo",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "2000000000000000000",
+          "price_jpyc": 2,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "1000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/stores",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "6000000000000000000",
+          "price_jpyc": 6,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "5000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/japan-web3-directory",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "2000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/japan-web3-directory/search",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "2000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/jpyc/services",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "2000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/stablecoin-payments",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "2000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://open-pay.jp/api/paid/jpyc-shops/search",
+      "host": "open-pay.jp",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "3000000000000000000",
+          "price_jpyc": 3,
+          "payTo": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "decimals": 18,
+            "assetTransferMethod": "eip3009",
+            "openpay": {
+              "mode": "forwarder-split",
+              "forwarder": "0x0F4560a777415580F0680F8B56a79B0022C6B848",
+              "merchant": "0x52d4901142e2B5680027da5EB47C86CB02a3cA81",
+              "merchantValue": "2000000000000000000",
+              "feeReceiver": "0x428483FbA62eDCef1E3a100d3799F6d71759c560",
+              "feeValue": "1000000000000000000",
+              "commitVersion": "0x7ff4e43ca5ec8a7745cdb456a45dc2f4787e1a8dc0ab9121c9941bfb1028ce89"
+            }
+          }
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://appfav.net/appfav-api/index.php",
+      "host": "appfav.net",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://getbits.net/v1/events",
+      "host": "getbits.net",
+      "method": "GET",
+      "sources": [
+        "github:cipherwebllc/openpay (discovery)"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [],
+      "others": [
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://www.paylog.dev/api/v1/content/adding-jpyc-polygon-x402",
+      "host": "www.paylog.dev",
+      "method": "GET",
+      "sources": [
+        "github:microchipgnu/frames-monorepo"
+      ],
+      "status": 402,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "2000000000000000000",
+          "price_jpyc": 2,
+          "payTo": "0xf32b61954c4f7b9c5c8b650291aafe280809152c"
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://www.paylog.dev/api/v1/content/jpyc-ascii",
+      "host": "www.paylog.dev",
+      "method": "GET",
+      "sources": [
+        "github:microchipgnu/frames-monorepo"
+      ],
+      "status": 402,
+      "jpyc": [
+        {
+          "network": "eip155:137",
+          "chain": "Polygon",
+          "amount": "100000000000000000",
+          "price_jpyc": 0.1,
+          "payTo": "0xf32b61954c4f7b9c5c8b650291aafe280809152c"
+        }
+      ],
+      "others": [],
+      "takes_jpyc_now": true
+    },
+    {
+      "url": "https://www.paylog.dev/api/v1/report",
+      "host": "www.paylog.dev",
+      "method": "GET",
+      "sources": [
+        "github:microchipgnu/frames-monorepo"
+      ],
+      "status": 400,
+      "jpyc": [],
+      "others": [],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://api.k-agentpay.com/v1/kpop/search?q=EVNNE",
+      "host": "api.k-agentpay.com",
+      "method": "GET",
+      "sources": [
+        "github:k-agentpay/kaia-x402"
+      ],
+      "status": 502,
+      "jpyc": [],
+      "others": [],
+      "takes_jpyc_now": false
+    },
+    {
+      "url": "https://api.k-agentpay.com/v1/seoul/trip-pack?id=1",
+      "host": "api.k-agentpay.com",
+      "method": "GET",
+      "sources": [
+        "github:k-agentpay/kaia-x402"
+      ],
+      "status": 402,
+      "x402Version": 2,
+      "jpyc": [
+        {
+          "network": "eip155:8217",
+          "chain": "Kaia",
+          "amount": "50000000000000000000",
+          "price_jpyc": 50,
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1",
+            "assetTransferMethod": "eip3009",
+            "priceYen": 50
+          }
+        }
+      ],
+      "others": [
+        "eip155:8217:0xd077a400968890eacc75cdc901f0356c943e4fdb",
+        "eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ],
+      "takes_jpyc_now": true
+    }
+  ]
+}

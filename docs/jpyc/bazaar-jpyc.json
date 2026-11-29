@@ -1,0 +1,407 @@
+{
+  "scanned_at": "2026-11-29T16:45:30.403Z",
+  "total": 90547,
+  "scanned": 90550,
+  "networks": {
+    "eip155:8453": 93968,
+    "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": 58604,
+    "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k": 852,
+    "eip155:480": 2070,
+    "eip155:5042": 3041,
+    "eip155:137": 54006,
+    "eip155:42161": 5939,
+    "lnbtc:000000000019d6689c085ae165831e93": 73,
+    "eip155:50": 4,
+    "hyperliquid:mainnet": 7,
+    "eip155:10": 1574,
+    "eip155:1": 102,
+    "eip155:1187947933": 31,
+    "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=": 79,
+    "xrpl:0": 2229,
+    "eip155:84532": 453,
+    "xrpl:1": 11,
+    "eip155:43114": 1082,
+    "eip155:1329": 789,
+    "eip155:196": 202,
+    "eip155:56": 1467,
+    "eip155:143": 1915,
+    "eip155:4663": 1156,
+    "eip155:999": 96,
+    "stellar:pubnet": 1233,
+    "near:mainnet": 17,
+    "eip155:130": 45,
+    "eip155:146": 45,
+    "eip155:42793": 1,
+    "hedera:mainnet": 16,
+    "stacks:1": 22,
+    "eip155:42220": 1237,
+    "eip155:57073": 603,
+    "eip155:1868": 5,
+    "base": 146,
+    "solana": 17,
+    "eip155:4326": 22,
+    "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": 7,
+    "keeta:21378": 1,
+    "kadena:mainnet01": 18,
+    "bsv:mainnet": 2,
+    "eip155:46630": 1,
+    "aws:base": 214,
+    "solana:5eykt4UsFv8P8NJdTREpY1vzqKqWZvdp": 42,
+    "eip155:11142220": 1,
+    "eip155:8217": 6,
+    "cosmos:noble-1": 11,
+    "sui:mainnet": 2,
+    "polygon": 1,
+    "arbitrum": 1,
+    "eip155:5042002": 1,
+    "base-sepolia": 4
+  },
+  "jpyc": [
+    {
+      "resource": "https://api.kakerapetit.dev/v1/jp-company/snapshot",
+      "method": "POST",
+      "accepts": [
+        {
+          "amount": "5000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:8453",
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "scheme": "exact"
+        },
+        {
+          "amount": "750000000000000000",
+          "asset": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:137",
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "body": {
+          "code": "7203"
+        },
+        "bodyType": "json",
+        "method": "POST",
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-29T11:30:02.914Z"
+    },
+    {
+      "resource": "https://api.kakerapetit.dev/v1/jp-company/governance",
+      "method": "POST",
+      "accepts": [
+        {
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": {
+            "name": "USD Coin",
+            "version": "2"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:8453",
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "scheme": "exact"
+        },
+        {
+          "amount": "1500000000000000000",
+          "asset": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+          "extra": {
+            "name": "JPY Coin",
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:137",
+          "payTo": "0x3a43FdF92B1596B22DDF719d5b528c537Da4237d",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "body": {
+          "code": "7203"
+        },
+        "bodyType": "json",
+        "method": "POST",
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-23T00:31:05.69Z"
+    },
+    {
+      "resource": "https://jpyc.x402jp.com/jin/series",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "2000000000000000000",
+          "asset": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:137",
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "queryParams": {
+          "from": "2026-10-01",
+          "to": "2026-10-28"
+        },
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-29T10:35:39.081Z"
+    },
+    {
+      "resource": "https://api.k-agentpay.com/v1/airport/icn",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "1500000000000000000",
+          "asset": "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "priceYen": 1.5,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0xd077a400968890eacc75cdc901f0356c943e4fdb",
+          "extra": {
+            "assetTransferMethod": "eip2612",
+            "name": "Tether USD",
+            "note": "non-standard: payload { signature, permit: { owner, spender, value, nonce, deadline } }",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "spender": "0x6736Fc2460FE7ebBE0b752b9E9B8bE590C88B2E5",
+            "standard": false,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "USD Coin",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "version": "2"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8453",
+          "payTo": "0x12fd48d3931179514c89FcBA7296de52Df3ba540",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "queryParams": {
+          "lang": "en"
+        },
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-23T07:18:36.322Z"
+    },
+    {
+      "resource": "https://jpyc.x402jp.com/jin/movers",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "3000000000000000000",
+          "asset": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:137",
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "queryParams": {
+          "date": "2026-09-16"
+        },
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-12T02:24:53.406Z"
+    },
+    {
+      "resource": "https://jpyc.x402jp.com/osd/catalyst/6339",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "1000000000000000000",
+          "asset": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 300,
+          "network": "eip155:137",
+          "payTo": "0xb04c275C85ddb34CdF1A6f48A4A749f969377a6e",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "pathParams": {
+          "ticker": "6339"
+        },
+        "queryParams": {},
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-29T10:35:59.648Z"
+    },
+    {
+      "resource": "https://api.k-agentpay.com/v1/seoul/subway",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "1500000000000000000",
+          "asset": "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "priceYen": 1.5,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0xd077a400968890eacc75cdc901f0356c943e4fdb",
+          "extra": {
+            "assetTransferMethod": "eip2612",
+            "name": "Tether USD",
+            "note": "non-standard: payload { signature, permit: { owner, spender, value, nonce, deadline } }",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "spender": "0x6736Fc2460FE7ebBE0b752b9E9B8bE590C88B2E5",
+            "standard": false,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "USD Coin",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "version": "2"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8453",
+          "payTo": "0x12fd48d3931179514c89FcBA7296de52Df3ba540",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "queryParams": {
+          "lang": "en",
+          "station": "Hongik Univ."
+        },
+        "type": "http"
+      },
+      "lastUpdated": "2026-11-18T12:19:03.477Z"
+    },
+    {
+      "resource": "https://api.k-agentpay.com/v1/seoul/now",
+      "method": "GET",
+      "accepts": [
+        {
+          "amount": "1500000000000000000",
+          "asset": "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "JPY Coin",
+            "priceYen": 1.5,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0xd077a400968890eacc75cdc901f0356c943e4fdb",
+          "extra": {
+            "assetTransferMethod": "eip2612",
+            "name": "Tether USD",
+            "note": "non-standard: payload { signature, permit: { owner, spender, value, nonce, deadline } }",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "spender": "0x6736Fc2460FE7ebBE0b752b9E9B8bE590C88B2E5",
+            "standard": false,
+            "version": "1"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8217",
+          "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+          "scheme": "exact"
+        },
+        {
+          "amount": "10000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": {
+            "assetTransferMethod": "eip3009",
+            "name": "USD Coin",
+            "priceUsd": 0.01,
+            "priceYen": 1.5,
+            "version": "2"
+          },
+          "maxTimeoutSeconds": 60,
+          "network": "eip155:8453",
+          "payTo": "0x12fd48d3931179514c89FcBA7296de52Df3ba540",
+          "scheme": "exact"
+        }
+      ],
+      "input": {
+        "method": "GET",
+        "queryParams": {
+          "lang": "en",
+          "place": "Myeongdong"
+        },
+        "type": "http"
+      },
+      "lastUpdated": "2026-10-31T23:18:30.247Z"
+    }
+  ]
+}

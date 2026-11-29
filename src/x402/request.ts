@@ -71,7 +71,7 @@ export interface HttpRequestInput {
   /** Pay through a facilitator known to refuse browser-wallet (Phantom) transactions anyway (for testing). */
   allowIncompatibleFacilitator?: boolean;
   /** Pay on this network only ("base", "solana", "polygon" or "lightning"); otherwise the network a payment is known to go through is chosen. */
-  network?: "base" | "solana" | "polygon" | "lightning";
+  network?: "base" | "solana" | "polygon" | "kaia" | "lightning";
   /** Pay in this asset only (USDC, USDT, JPYC or BTC over Lightning); otherwise USDC is chosen first. */
   asset?: "USDC" | "USDT" | "JPYC" | "BTC";
 }
