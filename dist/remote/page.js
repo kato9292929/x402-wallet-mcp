@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import { CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink } from "./payments.js";
@@ -9,6 +10,13 @@ const SOLANA_WEB3 = {
 // Bitcoin Connect (Alby): connects a WebLN / NWC wallet in the browser and pays the invoice; its modal also shows the
 // invoice as a QR code for other wallets. Pinned; the wallet connection stays in the browser.
 const BITCOIN_CONNECT = "https://cdn.jsdelivr.net/npm/@getalby/bitcoin-connect@3.12.3/+esm";
+/** The approval page's own URL as an SVG QR code, so a phone wallet user can open the page on the phone. */
+function pageQr(url) {
+    const qr = qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
 const esc = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export function messagePage(title, text) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -59,9 +67,19 @@ ${APPROVAL_FONTS}
 <div class="r"><dt>API</dt><dd id="url"></dd></div>
 </dl>
 <p id="testnet" class="warn" hidden>Testnet: no real money moves.</p>
+${family === "lightning"
+        ? `<div id="lnhow" class="lead" style="text-align:left">
+<p style="margin:16px 0 8px;color:var(--ink)">Paying with a phone wallet (Wallet of Satoshi, Phoenix, …)?</p>
+<p style="margin:0 0 10px">Scan this to open this page on the phone, and press Pay there: you pay and paste the preimage on the same phone.</p>
+<div style="width:184px;margin:0 auto 14px;background:#fff;border-radius:10px;padding:6px">${pageQr(pageUrl)}</div>
+<p style="margin:0 0 4px;color:var(--ink)">Paying on this computer?</p>
+<p style="margin:0">Press Pay and connect a wallet that supports NWC or WebLN (Alby Hub, the Alby extension, …): the payment proof comes back to this page by itself.</p>
+</div>`
+        : ""}
 <div id="ln" hidden>
 <p class="lead" id="lnfee"></p>
 <p class="lead">Paid from another wallet (by QR code or the invoice below)? Paste the preimage it shows:</p>
+<a id="lnopen" class="applink" style="margin:0 0 10px">Open the invoice in a wallet app on this device</a>
 <textarea id="lninvoice" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
 <input id="lnpreimage" placeholder="preimage (64 hex characters)" autocomplete="off" style="width:100%;margin-top:8px;font:13px ui-monospace,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
 <div class="btns"><button id="lnsend"><span>Send preimage</span></button></div>
@@ -157,9 +175,13 @@ let lnSent = false;
 async function sendPreimage(req, preimage) {
   if (lnSent) return;
   preimage = String(preimage || "").trim().toLowerCase();
+  if (!preimage) {
+    msg("No payment proof (preimage) came back from the wallet. If you paid, open the payment in your wallet (in Wallet of Satoshi: Advanced), copy its preimage and paste it below. Nothing was sent to the seller yet.", "err");
+    return;
+  }
   // Checked here and again on the server: only a preimage that hashes to the invoice's payment hash is sent.
   if (!/^[0-9a-f]{64}$/.test(preimage) || (await sha256Hex(preimage)) !== req.paymentHash) {
-    msg("That preimage does not match this invoice. Nothing was sent to the seller.", "err");
+    msg("That preimage is not this invoice's (it must be 64 hex characters from this payment's details). Nothing was sent to the seller.", "err");
     return;
   }
   lnSent = true;
@@ -174,6 +196,7 @@ async function payLightning() {
   const req = await post("build", {});
   $("ln").hidden = false;
   $("lninvoice").value = req.invoice;
+  $("lnopen").href = "lightning:" + req.invoice;
   $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to Claude, not per wallet. Lightning payments cannot be refunded.";
   $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
   msg("Pay the invoice in your wallet…");

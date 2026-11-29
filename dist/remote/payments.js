@@ -558,9 +558,13 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         if (!prep.lightning)
             throw new FlowError("Could not prepare the Lightning payment.", 500);
         const record = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning };
-        await deps.store.set(K.build(id), record, BUILD_TTL_S);
-        const remaining = Math.max(BUILD_TTL_S, Math.ceil((rec.expiresAt - Date.now()) / 1000));
-        await deps.store.set(K.pending(id), { ...rec, state: "signing" }, remaining);
+        // The preimage is accepted until the invoice expires plus the specification's 60-second grace, even when that is
+        // after the link's own 5 minutes: the invoice is made when Pay is pressed, and a proof of payment must not be
+        // turned away while the seller would still take it.
+        const until = Math.max(rec.expiresAt, (prep.lightning.expiresAt + 60) * 1000);
+        const ttl = Math.max(BUILD_TTL_S, Math.ceil((until - Date.now()) / 1000));
+        await deps.store.set(K.build(id), record, ttl);
+        await deps.store.set(K.pending(id), { ...rec, state: "signing", expiresAt: until }, ttl);
         const cfg = configFor(rec.params);
         return {
             family: "lightning",
