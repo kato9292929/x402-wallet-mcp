@@ -7,7 +7,7 @@ import { messagePage, approvalPage } from "./page.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
 import { clientOf, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
 import { ParamError, parseParams } from "./params.js";
-import { FlowError, buildPayment, buyData, getResult, pageRecord, rejectPayment, requesterFor, requestPayment, signAndPay, } from "./payments.js";
+import { FlowError, buildPayment, buyData, getResult, pageRecord, rejectPayment, requesterFor, requestPayment, signAndPay, submitPreimage, } from "./payments.js";
 import { getStore } from "./store.js";
 import { AddressWallet } from "./wallet.js";
 /**
@@ -125,6 +125,18 @@ async function registerTools(server, params, origin, d) {
             throw new ResultError(r);
         return r;
     }));
+    register("submit_lightning_preimage", {
+        title: "Submit a Lightning payment's preimage",
+        description: "Use only for a Lightning payment (asset BTC) when the user paid the invoice in a wallet app and gives you the payment's preimage " +
+            "(64 hex characters from the payment's details in their wallet) instead of pasting it on the approval page. It checks that the " +
+            "preimage hashes to an invoice issued for this request, sends it to the seller once and returns the result like get_x402_result. " +
+            "It never pays: the user already paid in their wallet.",
+        inputSchema: {
+            request_id: z.string().describe("request_id of the Lightning payment"),
+            preimage: z.string().describe("The payment's preimage, 64 hex characters"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ request_id, preimage }) => run(() => submitPreimage(request_id, preimage, d)));
     register("get_x402_result", {
         title: "Get x402 payment result",
         description: "Returns the outcome of a payment started with request_x402_payment: awaiting_approval, processing, or the final result " +

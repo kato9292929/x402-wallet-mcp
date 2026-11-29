@@ -59,6 +59,7 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
 ${APPROVAL_FONTS}
 <style>${APPROVAL_CSS}
 #approve{flex:2}
+.btnlink{flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
 </style></head><body>
@@ -86,8 +87,10 @@ ${
 }
 <div id="ln" hidden>
 <p class="lead" id="lnfee"></p>
-<p class="lead">Paid from another wallet (by QR code or the invoice below)? Paste the preimage it shows:</p>
-<a id="lnopen" class="applink" style="margin:0 0 10px">Open the invoice in a wallet app on this device</a>
+
+<div class="btns" style="margin-top:6px"><a id="lnopen" class="btnlink"><span>Pay in a wallet app on this device</span></a></div>
+<div class="btns" style="margin-top:8px"><button id="lnconnect"><span>Connect a wallet (NWC / WebLN)</span></button></div>
+<p class="lead" style="margin-top:14px">After paying in a wallet app, copy the payment's preimage there (Wallet of Satoshi: open the payment, then Advanced) and paste it here:</p>
 <textarea id="lninvoice" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
 <input id="lnpreimage" placeholder="preimage (64 hex characters)" autocomplete="off" style="width:100%;margin-top:8px;font:13px ui-monospace,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
 <div class="btns"><button id="lnsend"><span>Send preimage</span></button></div>
@@ -207,15 +210,19 @@ async function payLightning() {
   $("lnopen").href = "lightning:" + req.invoice;
   $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to Claude, not per wallet. Lightning payments cannot be refunded.";
   $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
-  msg("Pay the invoice in your wallet…");
-  try {
-    const bc = await import(d.bitcoinConnect);
-    bc.init({ appName: "AgentPay402" });
-    // onPaid fires only for a WebLN payment; a QR payment from another wallet is finished with the preimage field.
-    bc.launchPaymentModal({ invoice: req.invoice, onPaid: (res) => sendPreimage(req, res && res.preimage).catch((e) => msg(e.message, "err")) });
-  } catch (e) {
-    msg("Could not open the wallet connector (" + (e && e.message ? e.message : e) + "). Pay the invoice from your wallet and paste the preimage.", "err");
-  }
+  // Nothing opens by itself: a wallet app on this device, or a connected NWC / WebLN wallet, is the user's choice.
+  $("approve").hidden = true;
+  msg("Pay the invoice with one of the buttons above.");
+  $("lnconnect").onclick = async () => {
+    try {
+      const bc = await import(d.bitcoinConnect);
+      bc.init({ appName: "AgentPay402" });
+      // onPaid fires only for a WebLN / NWC payment, with the preimage; it is then sent at once.
+      bc.launchPaymentModal({ invoice: req.invoice, onPaid: (res) => sendPreimage(req, res && res.preimage).catch((e) => msg(e.message, "err")) });
+    } catch (e) {
+      msg("Could not open the wallet connector (" + (e && e.message ? e.message : e) + "). Pay in a wallet app and paste the preimage.", "err");
+    }
+  };
 }
 $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }

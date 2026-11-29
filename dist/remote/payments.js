@@ -284,6 +284,14 @@ export async function buyData(params, args, origin, deps) {
     const cap = asked < perCall ? asked : perCall;
     // JPY assets have their own per-payment limit (max_price_usd does not apply to them: no exchange rate is used).
     const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy), SAT: parseUsdToMicros(configFor(params).perCallMaxSats) };
+    if ((args.asset === "BTC" || args.network === "lightning") && !params.lightning) {
+        return {
+            status: "unavailable",
+            paid: false,
+            query: args.query,
+            message: "Lightning payments are paused while paying through the approval page is being fixed. Nothing was prepared. Offer the user another asset (USDC, USDT or JPYC) if the seller takes one.",
+        };
+    }
     const named = args.network ? NETWORK_NAMES[args.network] : undefined;
     const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
     const found = await findCandidates(args, networks, caps, deps.fetch);
@@ -442,6 +450,27 @@ async function finishWith(rec, result, deps) {
         await deps.store.set(key, open, PENDING_TTL_S);
     }
 }
+/**
+ * Lightning: the preimage given in the chat instead of on the approval page (a phone wallet keeps it). Checked against
+ * the invoices issued for this link like on the page, then sent to the seller once.
+ */
+export async function submitPreimage(id, preimage, deps) {
+    if (!/^[0-9a-f]{32}$/.test(id))
+        throw new FlowError("No such request.", 404);
+    const p = await deps.store.get(K.pending(id));
+    if (!p) {
+        const r = await deps.store.get(K.result(id));
+        if (r)
+            return { request_id: id, ...r };
+        throw new FlowError("This request has expired, or it is not waiting for a payment.", 410);
+    }
+    if (CHAINS[p.network]?.family !== "lightning")
+        throw new FlowError("This request is not a Lightning payment.");
+    if (!(await deps.store.get(K.build(id))))
+        throw new FlowError("No invoice has been made for this request yet: the user opens the approval link and presses Pay first.", 409);
+    await signAndPay(id, p.token, preimage, deps);
+    return getResult(id, deps);
+}
 export async function rejectPayment(id, token, deps) {
     const rec = await pendingFor(id, token, deps);
     if (await deps.store.get(K.lock(id)))
@@ -485,6 +514,17 @@ async function buildUnsigned(prep, payer) {
     const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] });
     return { family, payload, messageBytes, typedData };
 }
+/** What the approval page needs to pay a Lightning invoice. */
+function lightningForPage(prep, ln) {
+    return {
+        family: "lightning",
+        invoice: ln.invoice,
+        paymentHash: ln.paymentHash,
+        amount: formatAssetAmount(prep.selected.priceMicros, prep.selected.assetInfo),
+        maxFeeSats: prep.cfg.perCallMaxFeeSats,
+        invoiceExpiresAt: ln.expiresAt * 1000,
+    };
+}
 /** The wallet that will pay: fixed by the connection URL, or the one the user connected on the page. */
 function payerFor(rec, fromPage) {
     const family = CHAINS[rec.network].family;
@@ -517,6 +557,14 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         throw new FlowError("This payment is being processed.", 409);
     const payer = payerFor(rec, payerFromPage);
     rec = { ...rec, payer, params: paramsWithPayer(rec, payer) };
+    // Lightning: one invoice per link. Pressing Pay again, or opening the page on another device, shows the same
+    // invoice while it can still be paid, so the invoice paid is the one the page waits for.
+    if (CHAINS[rec.network].family === "lightning") {
+        const prev = await deps.store.get(K.build(id));
+        if (prev?.family === "lightning" && prev.lightning && prev.lightning.expiresAt * 1000 > Date.now() + 60_000) {
+            return lightningForPage(fromJson(prev.prep), prev.lightning);
+        }
+    }
     // Check everything again now, against a fresh 402.
     const requester = await requesterFor(rec.params, deps);
     const prep = await requester.prepare(rec.input);
@@ -557,7 +605,10 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         // here before the user pays, and the paid retry uses exactly them.
         if (!prep.lightning)
             throw new FlowError("Could not prepare the Lightning payment.", 500);
-        const record = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning };
+        // Invoices issued earlier for this link stay acceptable: a payment of any of them is recognised by its preimage.
+        const prev = await deps.store.get(K.build(id));
+        const issued = [...(prev?.issued ?? []), ...(prev?.family === "lightning" && prev.lightning ? [{ prep: prev.prep, lightning: prev.lightning }] : [])].slice(-5);
+        const record = { family: "lightning", prep: toJson(prep), payload: "", builtAt: Date.now(), lightning: prep.lightning, issued };
         // The preimage is accepted until the invoice expires plus the specification's 60-second grace, even when that is
         // after the link's own 5 minutes: the invoice is made when Pay is pressed, and a proof of payment must not be
         // turned away while the seller would still take it.
@@ -565,15 +616,7 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         const ttl = Math.max(BUILD_TTL_S, Math.ceil((until - Date.now()) / 1000));
         await deps.store.set(K.build(id), record, ttl);
         await deps.store.set(K.pending(id), { ...rec, state: "signing", expiresAt: until }, ttl);
-        const cfg = configFor(rec.params);
-        return {
-            family: "lightning",
-            invoice: prep.lightning.invoice,
-            paymentHash: prep.lightning.paymentHash,
-            amount: formatAssetAmount(sel.priceMicros, sel.assetInfo),
-            maxFeeSats: cfg.perCallMaxFeeSats,
-            invoiceExpiresAt: prep.lightning.expiresAt * 1000,
-        };
+        return lightningForPage(prep, prep.lightning);
     }
     let approval;
     if (sel.assetInfo?.transfer === "permit2") {
@@ -882,9 +925,17 @@ async function attachSignature(b, payer, signature, signedTx, want) {
 export async function signAndPay(id, token, signature, deps, signedTx) {
     const signedAt = Date.now();
     const rec = await pendingFor(id, token, deps);
-    const b = await deps.store.get(K.build(id));
+    let b = await deps.store.get(K.build(id));
     if (!b)
         throw new FlowError("The payment is not prepared, or too much time has passed. Press again.", 409);
+    if (b.family === "lightning") {
+        // The proof may be for an invoice issued earlier for this link: use the one whose payment hash it matches.
+        const preimage = signature.trim().toLowerCase();
+        const match = [{ prep: b.prep, lightning: b.lightning }, ...(b.issued ?? [])].find((e) => e.lightning && preimageMatches(preimage, e.lightning.paymentHash));
+        if (match)
+            b = { ...b, prep: match.prep, lightning: match.lightning };
+        signature = preimage;
+    }
     const prepForCheck = fromJson(b.prep);
     const extra = prepForCheck.selected.raw.extra ?? {};
     const want = b.family === "solana"

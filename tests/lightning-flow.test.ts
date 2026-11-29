@@ -4,7 +4,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { LNBTC, parseUsdToMicros } from "../src/chains.js";
 import { SpendGuard } from "../src/limits.js";
 import { configFor, parseParams } from "../src/remote/params.js";
-import { buildPayment, getResult, requestPayment, signAndPay, type FlowDeps } from "../src/remote/payments.js";
+import { buildPayment, buyData, getResult, requestPayment, signAndPay, submitPreimage, type FlowDeps } from "../src/remote/payments.js";
 import { memoryStore } from "../src/remote/store.js";
 import { httpRequestHash } from "../src/x402/lnbtc.js";
 import { makeInvoice } from "./lnhelpers.js";
@@ -64,7 +64,8 @@ function deps(accepts: () => unknown[], paid: (headers: Headers) => Response = (
   };
   return { d, sent };
 }
-const params = parseParams(new URL(`${ORIGIN}/mcp`));
+// Lightning is paused for everyone; a connection with ?lightning=test turns it on to test.
+const params = parseParams(new URL(`${ORIGIN}/mcp?lightning=test`));
 
 describe("Lightning (x402 lnbtc) through an approval link", () => {
   it("checks the invoice before a link, pays with the preimage, and sends exactly the accepted terms", async () => {
@@ -180,5 +181,38 @@ describe("Lightning on two devices", () => {
     const b: any = await buildPayment(r.request_id, token, d);
     const rec = await pageRecord(r.request_id, token, d);
     expect(rec.expiresAt).toBeGreaterThanOrEqual(b.invoiceExpiresAt + 60_000);
+  });
+});
+
+describe("Lightning while paused, and the fixes for paying on a phone", () => {
+  it("is not used without ?lightning=test, even when asked for", async () => {
+    const plain = parseParams(new URL(`${ORIGIN}/mcp`));
+    const { d } = deps(() => [lnAccept()]);
+    await expect(requestPayment(plain, { url: URL_, asset: "BTC" }, ORIGIN, d)).rejects.toThrow(/None of the payment options/);
+    const b: any = await buyData(plain, { query: "Lightningで円周率を100桁", query_params: { digits: "3" } }, ORIGIN, d);
+    expect(b).toMatchObject({ status: "unavailable", paid: false });
+    expect(b.message).toMatch(/paused/);
+  });
+
+  it("shows the same invoice when Pay is pressed again, and takes a proof for any invoice issued for the link", async () => {
+    let n = 0;
+    const second = "d1".repeat(32);
+    const secondHash = createHash("sha256").update(Buffer.from(second, "hex")).digest("hex");
+    const { d, sent } = deps(() => {
+      n++;
+      const a: any = lnAccept();
+      if (n >= 3) a.extra.invoice = makeInvoice({ priv: PRIV, hrp: "lnbc1u", timestamp: Math.floor(Date.now() / 1000) - 5, descriptionHash: REQ_HASH, paymentHash: secondHash });
+      return [a];
+    });
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    const token = new URL(r.approve_url).searchParams.get("t");
+    const b1: any = await buildPayment(r.request_id, token, d);
+    const b2: any = await buildPayment(r.request_id, token, d);
+    expect(b2.invoice).toBe(b1.invoice); // no new 402, the same invoice
+    // The first invoice's proof is accepted from the chat, and sent once.
+    const out: any = await submitPreimage(r.request_id, PREIMAGE, d);
+    expect(out).toMatchObject({ status: "fulfilled", paid: true });
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(Buffer.from(sent[0].get("payment-signature")!, "base64").toString()).accepted.extra.invoice).toBe(b1.invoice);
   });
 });

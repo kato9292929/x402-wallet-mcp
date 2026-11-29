@@ -52,6 +52,9 @@ export function evaluate(accepts, ctx) {
                 };
             }
             if (!ctx.walletChains.includes(r.network)) {
+                if (chainInfo(r.network)?.family === "lightning") {
+                    return { requirement: r, usable: false, reason: "Lightning payments are paused while paying through the approval page is being fixed" };
+                }
                 return { requirement: r, usable: false, reason: `the active wallet cannot sign on ${r.network}` };
             }
             const chain = chainInfo(r.network);

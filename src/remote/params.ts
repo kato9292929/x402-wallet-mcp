@@ -23,6 +23,11 @@ export interface RemoteParams {
   perCallMaxSats?: string;
   perCallMaxFeeSats?: string;
   dailyMaxSats?: string;
+  /**
+   * Lightning is paused for everyone until paying through the approval page alone has been confirmed (a phone
+   * wallet and an NWC wallet, one payment each). `?lightning=test` turns it on for this connection only, to test.
+   */
+  lightning?: boolean;
 }
 
 export class ParamError extends Error {}
@@ -50,6 +55,7 @@ export function parseParams(url: URL): RemoteParams {
     perCallMaxSats: lowerOnly(q.get("max_sats"), DEFAULT_CONFIG.perCallMaxSats, "max_sats"),
     perCallMaxFeeSats: lowerOnly(q.get("max_fee_sats"), DEFAULT_CONFIG.perCallMaxFeeSats, "max_fee_sats"),
     dailyMaxSats: lowerOnly(q.get("daily_sats"), DEFAULT_CONFIG.perSessionMaxSats, "daily_sats"),
+    ...(q.get("lightning") === "test" ? { lightning: true } : {}),
   };
   const network = q.get("network")?.trim();
   if (network) {
@@ -101,5 +107,6 @@ export function paramsQuery(p: RemoteParams): string {
   if (p.perCallMaxSats) q.set("max_sats", p.perCallMaxSats);
   if (p.perCallMaxFeeSats) q.set("max_fee_sats", p.perCallMaxFeeSats);
   if (p.dailyMaxSats) q.set("daily_sats", p.dailyMaxSats);
+  if (p.lightning) q.set("lightning", "test");
   return q.toString();
 }

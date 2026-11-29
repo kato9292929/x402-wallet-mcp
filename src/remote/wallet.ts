@@ -18,7 +18,8 @@ export class AddressWallet implements WalletProvider {
    * MetaMask for Base and Polygon). The `base` address in the URL is the EVM address, used on Polygon too.
    */
   chains(): string[] {
-    return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON, LNBTC];
+    // Lightning is paused unless the connection turns it on to test (see RemoteParams.lightning).
+    return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON, ...(this.p.lightning ? [LNBTC] : [])];
   }
 
   /**
