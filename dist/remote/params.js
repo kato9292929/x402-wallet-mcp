@@ -12,7 +12,7 @@ function lowerOnly(v, def, name) {
         micros = parseUsdToMicros(v.trim());
     }
     catch {
-        throw new ParamError(`"${name}" must be a USD amount like 0.05.`);
+        throw new ParamError(`"${name}" must be an amount like ${name.endsWith("_jpy") ? "10" : "0.05"}.`);
     }
     if (micros <= 0n)
         throw new ParamError(`"${name}" must be more than 0.`);
@@ -24,6 +24,8 @@ export function parseParams(url) {
         network: "mainnet",
         perCallMaxUsd: lowerOnly(q.get("max"), DEFAULT_CONFIG.perCallMaxUsd, "max"),
         dailyMaxUsd: lowerOnly(q.get("daily"), DEFAULT_CONFIG.perSessionMaxUsd, "daily"),
+        perCallMaxJpy: lowerOnly(q.get("max_jpy"), DEFAULT_CONFIG.perCallMaxJpy, "max_jpy"),
+        dailyMaxJpy: lowerOnly(q.get("daily_jpy"), DEFAULT_CONFIG.perSessionMaxJpy, "daily_jpy"),
     };
     const network = q.get("network")?.trim();
     if (network) {
@@ -50,7 +52,15 @@ export function parseParams(url) {
 }
 /** The spend settings the shared checks read: the URL's limits on top of the defaults. */
 export function configFor(p) {
-    return { ...DEFAULT_CONFIG, network: p.network, perCallMaxUsd: p.perCallMaxUsd, perSessionMaxUsd: p.dailyMaxUsd };
+    return {
+        ...DEFAULT_CONFIG,
+        network: p.network,
+        perCallMaxUsd: p.perCallMaxUsd,
+        perSessionMaxUsd: p.dailyMaxUsd,
+        // Records from before JPY limits existed have none: the defaults apply.
+        perCallMaxJpy: p.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy,
+        perSessionMaxJpy: p.dailyMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy,
+    };
 }
 /** Rebuilds the query string, so a stored request can be checked again with the same settings. */
 export function paramsQuery(p) {
@@ -62,5 +72,9 @@ export function paramsQuery(p) {
     q.set("network", p.network);
     q.set("max", p.perCallMaxUsd);
     q.set("daily", p.dailyMaxUsd);
+    if (p.perCallMaxJpy)
+        q.set("max_jpy", p.perCallMaxJpy);
+    if (p.dailyMaxJpy)
+        q.set("daily_jpy", p.dailyMaxJpy);
     return q.toString();
 }

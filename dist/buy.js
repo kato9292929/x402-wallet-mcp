@@ -8,6 +8,7 @@
  */
 import { bazaarAccepts, searchBazaar } from "./bazaar.js";
 import { formatMicros } from "./chains.js";
+import { OWN_RESOURCES } from "./own.js";
 const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "in", "on", "with", "data", "api", "get", "buy", "x402", "me", "my", "latest", "please"]);
 const ALIASES = { btc: ["bitcoin"], bitcoin: ["btc"], eth: ["ethereum"], ethereum: ["eth"], sol: ["solana"], solana: ["sol"], sec: ["edgar"] };
 /** Common Japanese words for kinds of data, read as English keywords (the Bazaar's descriptions are in English). */
@@ -27,6 +28,20 @@ const JA = [
     ["ホルダー", ["holders"]],
     ["残高", ["balance"]],
     ["検索", ["search"]],
+    ["物価指数", ["index", "inflation", "price"]],
+    ["物価", ["inflation", "price", "index"]],
+    ["インフレ", ["inflation"]],
+    ["食料", ["food"]],
+    ["食品", ["food"]],
+    ["全履歴", ["series"]],
+    ["履歴", ["series", "history"]],
+    ["推移", ["series"]],
+    ["値動き", ["movers"]],
+    ["値上がり", ["movers"]],
+    ["カタリスト", ["catalyst"]],
+    ["銘柄", ["stock", "company"]],
+    ["上場", ["listed", "company"]],
+    ["日本", ["japan", "japanese"]],
 ];
 export function queryTokens(q) {
     const words = q.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !STOP.has(t));
@@ -64,6 +79,7 @@ function bazaarInput(item) {
     const rb = props?.body?.required;
     return {
         example,
+        pathProps: props?.pathParams?.properties ?? {},
         requiredQuery: Array.isArray(rq) ? rq : [],
         requiredBody: Array.isArray(rb) ? rb : null,
         bodyProps: props?.body?.properties ?? {},
@@ -74,16 +90,32 @@ function bazaarInput(item) {
  * Bazaar results this wallet can pay (an exact option on one of `networks` within the price cap), best match first.
  * `networks` is in the wallet's order of preference, used when a seller asks the same price on several.
  */
-export async function findCandidates(args, networks, capMicros, fetchImpl) {
-    const items = await searchBazaar(searchText(args.query), fetchImpl);
+export async function findCandidates(args, networks, caps, fetchImpl) {
+    const found = await searchBazaar(searchText(args.query), fetchImpl);
+    // Our own endpoints (some are not in the Bazaar, e.g. ones with a path parameter), after the Bazaar's.
     const tokens = queryTokens(args.query);
+    // Our own endpoints only when the request is clearly about them: it says JPYC, or matches at least two of their words.
+    const own = OWN_RESOURCES.filter((o) => !found.some((f) => f.resource === o.resource) && (tokens.includes("jpyc") || matchScore(tokens, o) >= 2));
+    const items = [...found, ...own];
+    const asset = args.asset?.toUpperCase();
     const out = [];
     items.forEach((item, rank) => {
-        if (/\/:[a-z]|[{}]/i.test(item.resource))
-            return; // a path template, not a URL that can be called
+        // A path template can be called only when its parameters are declared (they are then asked for like other input).
+        const names = [...item.resource.matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]);
+        if (/\/:[a-z]/i.test(item.resource) || (names.length && names.some((n) => !(n in bazaarInput(item).pathProps))))
+            return;
         const payable = bazaarAccepts(item)
-            .filter((r) => r.scheme === "exact" && networks.includes(r.network) && r.priceMicros !== undefined && r.priceMicros <= capMicros)
-            .sort((a, b) => a.priceMicros < b.priceMicros ? -1 : a.priceMicros > b.priceMicros ? 1 : networks.indexOf(a.network) - networks.indexOf(b.network));
+            .filter((r) => r.scheme === "exact" &&
+            networks.includes(r.network) &&
+            r.priceMicros !== undefined &&
+            !!r.currency &&
+            r.priceMicros <= caps[r.currency] &&
+            (!asset || r.assetInfo?.symbol === asset))
+            .sort((a, b) => 
+        // USDC first unless the user named the asset; prices compared only within one currency.
+        Number(a.assetInfo?.symbol !== "USDC") - Number(b.assetInfo?.symbol !== "USDC") ||
+            (a.currency === b.currency && a.priceMicros !== b.priceMicros ? (a.priceMicros < b.priceMicros ? -1 : 1) : 0) ||
+            networks.indexOf(a.network) - networks.indexOf(b.network));
         if (!payable.length)
             return;
         const calls30d = Number(item.quality?.l30DaysTotalCalls ?? 0) || 0;
@@ -171,6 +203,22 @@ export function requestFor(c, args) {
         }
     }
     const qp = { ...(args.query_params ?? {}) };
+    // Path parameters: from path_params (or a query_params entry of the same name), else asked for like other input.
+    const pathValues = {};
+    for (const k of Object.keys(spec.pathProps)) {
+        const given = args.path_params?.[k] ?? qp[k] ?? (k === "ticker" ? /(?:^|[^0-9])([0-9]{4})(?:[^0-9]|$)/.exec(args.query)?.[1] : undefined);
+        delete qp[k];
+        if (given !== undefined) {
+            pathValues[k] = String(given);
+            continue;
+        }
+        const ex = example.pathParams?.[k];
+        needs.push({ field: `path_params.${k}`, description: desc(spec.pathProps[k]), example: ex });
+        if (args.use_example && ex !== undefined) {
+            pathValues[k] = String(ex);
+            from.push(`path_params.${k}`);
+        }
+    }
     for (const k of spec.requiredQuery) {
         if (qp[k] !== undefined)
             continue;
@@ -192,7 +240,8 @@ export function requestFor(c, args) {
                 optional.push({ field: `body.${k}`, description: desc(p) });
         }
     }
-    const u = new URL(c.item.resource);
+    const resource = c.item.resource.replace(/\{([a-z0-9_]+)\}/gi, (_m, k) => encodeURIComponent(pathValues[k] ?? `{${k}}`));
+    const u = new URL(resource);
     for (const [k, v] of Object.entries(qp))
         u.searchParams.set(k, v);
     return {
@@ -221,6 +270,8 @@ export function exampleConditions(choice) {
             parts.push(`${f.slice(5)}=${JSON.stringify(body[f.slice(5)])}`);
         else if (f.startsWith("query_params."))
             parts.push(`${f.slice(13)}=${choice.input_used.query_params?.[f.slice(13)]}`);
+        else if (f.startsWith("path_params."))
+            parts.push(`${f.slice(12)}=${new URL(choice.url).pathname}`);
     }
     let line = parts.join(", ");
     if (line.length > 400)
@@ -232,7 +283,8 @@ export function describeCandidate(c) {
         resource: c.item.resource,
         service: c.item.serviceName,
         description: c.item.description ? String(c.item.description).slice(0, 200) : undefined,
-        price_usd: formatMicros(c.cheapest.priceMicros),
+        price_usd: c.cheapest.currency === "USD" ? formatMicros(c.cheapest.priceMicros) : undefined,
+        price: `${formatMicros(c.cheapest.priceMicros)} ${c.cheapest.assetInfo?.symbol ?? "USDC"}`,
         network: c.cheapest.network,
         method: c.item.extensions?.bazaar?.info?.input?.method,
         calls_30d: c.calls30d,

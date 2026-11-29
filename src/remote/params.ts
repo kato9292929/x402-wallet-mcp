@@ -6,9 +6,11 @@ import { DEFAULT_CONFIG, type SpendConfig } from "../config.js";
 /**
  * Settings carried by the connection URL. All are optional: the plain URL (/mcp) pays on Solana
  * mainnet with the wallet the user picks on the approval page. Optional:
- *   ?solana=<Phantom address>&base=<Rabby / MetaMask address>&network=testnet&max=0.05&daily=0.50
- * The server holds no keys. `max` (per payment) and `daily` (24-hour total per address) can only
- * lower the defaults, never raise them. No tool can change any of this.
+ *   ?solana=<Phantom address>&base=<Rabby / MetaMask address>&network=testnet&max=0.05&daily=0.50&max_jpy=10&daily_jpy=100
+ * The server holds no keys. `max` (per payment) and `daily` (24-hour total per address) are the limits for USD
+ * assets (USDC, USDT); `max_jpy` and `daily_jpy` the same for JPY assets (JPYC), counted apart with no exchange
+ * rate. All of them can only lower the defaults, never raise them. No tool can change any of this.
+ * `base` is the EVM address: it pays on Base and on Polygon.
  */
 export interface RemoteParams {
   solana?: string;
@@ -16,6 +18,8 @@ export interface RemoteParams {
   network: NetworkMode;
   perCallMaxUsd: string;
   dailyMaxUsd: string;
+  perCallMaxJpy: string;
+  dailyMaxJpy: string;
 }
 
 export class ParamError extends Error {}
@@ -26,7 +30,7 @@ function lowerOnly(v: string | null, def: string, name: string): string {
   try {
     micros = parseUsdToMicros(v.trim());
   } catch {
-    throw new ParamError(`"${name}" must be a USD amount like 0.05.`);
+    throw new ParamError(`"${name}" must be an amount like ${name.endsWith("_jpy") ? "10" : "0.05"}.`);
   }
   if (micros <= 0n) throw new ParamError(`"${name}" must be more than 0.`);
   return micros < parseUsdToMicros(def) ? v.trim() : def;
@@ -38,6 +42,8 @@ export function parseParams(url: URL): RemoteParams {
     network: "mainnet",
     perCallMaxUsd: lowerOnly(q.get("max"), DEFAULT_CONFIG.perCallMaxUsd, "max"),
     dailyMaxUsd: lowerOnly(q.get("daily"), DEFAULT_CONFIG.perSessionMaxUsd, "daily"),
+    perCallMaxJpy: lowerOnly(q.get("max_jpy"), DEFAULT_CONFIG.perCallMaxJpy, "max_jpy"),
+    dailyMaxJpy: lowerOnly(q.get("daily_jpy"), DEFAULT_CONFIG.perSessionMaxJpy, "daily_jpy"),
   };
   const network = q.get("network")?.trim();
   if (network) {
@@ -62,7 +68,15 @@ export function parseParams(url: URL): RemoteParams {
 
 /** The spend settings the shared checks read: the URL's limits on top of the defaults. */
 export function configFor(p: RemoteParams): SpendConfig {
-  return { ...DEFAULT_CONFIG, network: p.network, perCallMaxUsd: p.perCallMaxUsd, perSessionMaxUsd: p.dailyMaxUsd };
+  return {
+    ...DEFAULT_CONFIG,
+    network: p.network,
+    perCallMaxUsd: p.perCallMaxUsd,
+    perSessionMaxUsd: p.dailyMaxUsd,
+    // Records from before JPY limits existed have none: the defaults apply.
+    perCallMaxJpy: p.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy,
+    perSessionMaxJpy: p.dailyMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy,
+  };
 }
 
 /** Rebuilds the query string, so a stored request can be checked again with the same settings. */
@@ -73,5 +87,7 @@ export function paramsQuery(p: RemoteParams): string {
   q.set("network", p.network);
   q.set("max", p.perCallMaxUsd);
   q.set("daily", p.dailyMaxUsd);
+  if (p.perCallMaxJpy) q.set("max_jpy", p.perCallMaxJpy);
+  if (p.dailyMaxJpy) q.set("daily_jpy", p.dailyMaxJpy);
   return q.toString();
 }

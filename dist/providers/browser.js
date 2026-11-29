@@ -419,6 +419,13 @@ export const CHAIN_PARAMS = {
         rpcUrls: ["https://sepolia.base.org"],
         blockExplorerUrls: ["https://sepolia.basescan.org"],
     },
+    137: {
+        chainId: "0x89",
+        chainName: "Polygon",
+        nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+        rpcUrls: ["https://polygon-rpc.com"],
+        blockExplorerUrls: ["https://polygonscan.com"],
+    },
 };
 function approvalPage(d) {
     const chainParams = d.chainId ? (CHAIN_PARAMS[d.chainId] ?? null) : null;

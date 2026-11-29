@@ -122,6 +122,8 @@ describe("validateConfig", () => {
     expect(validateConfig({ allowedHosts: [" API.Example.com "] })).toEqual({
       perCallMaxUsd: "0.10",
       perSessionMaxUsd: "1.00",
+      perCallMaxJpy: "15",
+      perSessionMaxJpy: "150",
       allowedHosts: ["api.example.com"],
       network: "testnet",
       probeMode: "block",

@@ -1,14 +1,16 @@
 /**
- * Chain constants (CAIP-2) and the stablecoins this server knows how to price.
+ * Chain constants (CAIP-2) and the stablecoins this server knows how to price and pay.
  *
- * Only assets listed in KNOWN_USD_ASSETS can be paid with the `exact` scheme:
- * the spend limits are expressed in USD, so an asset we cannot convert to USD
- * is refused rather than paid blindly.
+ * Only assets listed in each chain's `assets` can be paid with the `exact` scheme: the spend limits are
+ * kept per currency (USD, JPY), so an asset not listed here is refused rather than paid blindly. Every
+ * entry was read on chain before it was added (name, version, decimals; for EIP-3009 tokens a
+ * transferWithAuthorization signed with this domain was simulated with eth_call), see tests/assets.test.ts.
  */
 export const BASE = "eip155:8453";
 export const BASE_SEPOLIA = "eip155:84532";
 export const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export const POLYGON = "eip155:137";
 export const CHAINS = {
     [BASE]: {
         caip2: BASE,
@@ -16,6 +18,9 @@ export const CHAINS = {
         family: "evm",
         testnet: false,
         usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        assets: [
+            { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, currency: "USD", transfer: "eip3009", eip712: { name: "USD Coin", version: "2" } },
+        ],
         explorerTx: (h) => `https://basescan.org/tx/${h}`,
     },
     [BASE_SEPOLIA]: {
@@ -24,6 +29,9 @@ export const CHAINS = {
         family: "evm",
         testnet: true,
         usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        assets: [
+            { symbol: "USDC", address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", decimals: 6, currency: "USD", transfer: "eip3009", eip712: { name: "USDC", version: "2" } },
+        ],
         explorerTx: (h) => `https://sepolia.basescan.org/tx/${h}`,
     },
     [SOLANA]: {
@@ -32,6 +40,10 @@ export const CHAINS = {
         family: "solana",
         testnet: false,
         usdc: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        assets: [
+            { symbol: "USDC", address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6, currency: "USD", transfer: "svm" },
+            { symbol: "USDT", address: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", decimals: 6, currency: "USD", transfer: "svm" },
+        ],
         explorerTx: (h) => `https://solscan.io/tx/${h}`,
     },
     [SOLANA_DEVNET]: {
@@ -40,7 +52,23 @@ export const CHAINS = {
         family: "solana",
         testnet: true,
         usdc: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        assets: [{ symbol: "USDC", address: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", decimals: 6, currency: "USD", transfer: "svm" }],
         explorerTx: (h) => `https://solscan.io/tx/${h}?cluster=devnet`,
+    },
+    [POLYGON]: {
+        caip2: POLYGON,
+        name: "Polygon",
+        family: "evm",
+        testnet: false,
+        usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+        assets: [
+            // Native USDC only: bridged USDC.e has a transferWithAuthorization that is not EIP-3009 compatible.
+            { symbol: "USDC", address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", decimals: 6, currency: "USD", transfer: "eip3009", eip712: { name: "USD Coin", version: "2" } },
+            { symbol: "JPYC", address: "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29", decimals: 18, currency: "JPY", transfer: "eip3009", eip712: { name: "JPY Coin", version: "1" } },
+            // USDT0 (Polygon's USDT since the upgrade) has no EIP-3009, only an EIP-2612 permit: paid through Permit2.
+            { symbol: "USDT", tokenSymbol: "USDT0", address: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", decimals: 6, currency: "USD", transfer: "permit2" },
+        ],
+        explorerTx: (h) => `https://polygonscan.com/tx/${h}`,
     },
 };
 /** x402 v1 used plain network names; map them onto CAIP-2. */
@@ -49,7 +77,19 @@ const V1_NAMES = {
     "base-sepolia": BASE_SEPOLIA,
     solana: SOLANA,
     "solana-devnet": SOLANA_DEVNET,
+    polygon: POLYGON,
 };
+/** The networks a user can name (the `network` input): each maps to its mainnet and testnet. */
+export const NETWORK_NAMES = {
+    base: [BASE, BASE_SEPOLIA],
+    solana: [SOLANA, SOLANA_DEVNET],
+    polygon: [POLYGON],
+};
+/** "base", "solana" or "polygon" for a CAIP-2 network (testnets map to their mainnet's name). */
+export function networkName(network) {
+    const n = normalizeNetwork(network);
+    return Object.keys(NETWORK_NAMES).find((k) => NETWORK_NAMES[k].includes(n));
+}
 export function normalizeNetwork(network) {
     return V1_NAMES[network] ?? network;
 }
@@ -64,13 +104,32 @@ export function chainsForMode(mode) {
         .filter((c) => c.testnet === (mode === "testnet"))
         .map((c) => c.caip2);
 }
-/** Returns the USD-pegged asset for (network, asset) or undefined if unknown. */
-export function knownUsdAsset(network, asset) {
+/** The listed asset for (network, contract or mint), or undefined when this server does not pay it. */
+export function knownAsset(network, asset) {
     const info = chainInfo(network);
     if (!info)
         return undefined;
-    const same = info.family === "evm" ? info.usdc.toLowerCase() === asset.toLowerCase() : info.usdc === asset;
-    return same ? { symbol: "USDC", decimals: 6, usdPerUnit: 1 } : undefined;
+    return info.assets.find((a) => (info.family === "evm" ? a.address.toLowerCase() === asset.toLowerCase() : a.address === asset));
+}
+/** The listed USD stablecoin for (network, asset), or undefined. */
+export function knownUsdAsset(network, asset) {
+    const a = knownAsset(network, asset);
+    return a?.currency === "USD" ? a : undefined;
+}
+/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains. */
+export function supportedAssetsText(testnet = false) {
+    const by = new Map();
+    for (const c of Object.values(CHAINS)) {
+        if (c.testnet !== testnet)
+            continue;
+        for (const a of c.assets)
+            by.set(a.symbol, [...(by.get(a.symbol) ?? []), c.name]);
+    }
+    return [...by].map(([s, chains]) => `${s} (${chains.join(", ")})`).join(", ");
+}
+/** "2 JPYC", "0.01 USDC": an amount in micro-units of the asset's currency, with the symbol. */
+export function formatAssetAmount(micros, asset) {
+    return `${formatMicros(micros)} ${asset.symbol}`;
 }
 /** "0.10" -> 100000n (micro-USD, i.e. 6 decimals). Throws on malformed input. */
 export function parseUsdToMicros(value) {

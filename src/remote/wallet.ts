@@ -1,5 +1,5 @@
 import { onchainUsdcBalance, testnetFundingNotes } from "../balance.js";
-import { BASE, BASE_SEPOLIA, CHAINS, SOLANA, SOLANA_DEVNET } from "../chains.js";
+import { BASE, BASE_SEPOLIA, CHAINS, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
 import { ProviderConfigError, assertChain, type FundingInfo, type WalletProvider } from "../providers/types.js";
 import type { RemoteParams } from "./params.js";
 
@@ -13,11 +13,12 @@ export class AddressWallet implements WalletProvider {
   constructor(private readonly p: RemoteParams) {}
 
   /**
-   * Base and Solana for the network mode, with or without addresses in the URL: for a chain with no
-   * address, the user connects the wallet on the approval page (Phantom for Solana, Rabby / MetaMask for Base).
+   * Solana, Base and Polygon for the network mode (Polygon on mainnet only), with or without addresses in the URL:
+   * for a chain with no address, the user connects the wallet on the approval page (Phantom for Solana, Rabby /
+   * MetaMask for Base and Polygon). The `base` address in the URL is the EVM address, used on Polygon too.
    */
   chains(): string[] {
-    return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE];
+    return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON];
   }
 
   /**

@@ -494,6 +494,13 @@ export const CHAIN_PARAMS: Record<number, unknown> = {
     rpcUrls: ["https://sepolia.base.org"],
     blockExplorerUrls: ["https://sepolia.basescan.org"],
   },
+  137: {
+    chainId: "0x89",
+    chainName: "Polygon",
+    nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+    rpcUrls: ["https://polygon-rpc.com"],
+    blockExplorerUrls: ["https://polygonscan.com"],
+  },
 };
 
 function approvalPage(d: ReturnType<BrowserWalletProvider["pageData"]>): string {

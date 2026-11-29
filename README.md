@@ -2,7 +2,7 @@
 
 **Agent payments, without the friction — Claude × x402.**
 
-AgentPay402 lets Claude buy data from paid [x402](https://x402.org) APIs, one request at a time, in USDC from your own wallet. No account, subscription or API key is needed. Claude finds the API and checks the seller, the price and your limits. You sign the payment in Phantom (Solana) or Rabby / MetaMask (Base), and then Claude confirms the transfer on chain and the delivery.
+AgentPay402 lets Claude buy data from paid [x402](https://x402.org) APIs, one request at a time, in USDC, USDT or JPYC from your own wallet. No account, subscription or API key is needed. Claude finds the API and checks the seller, the price and your limits. You sign the payment in Phantom (Solana) or Rabby / MetaMask (Base, Polygon), and then Claude confirms the transfer on chain and the delivery.
 
 Site: https://agentpay.x402jp.com · [Terms](https://agentpay.x402jp.com/terms.html) · [Privacy](https://agentpay.x402jp.com/privacy.html)
 
@@ -33,15 +33,29 @@ claude mcp add --transport http agentpay https://agentpay.x402jp.com/mcp
 
 Add `--scope user` to use it in every project.
 
-This one URL pays on both Solana and Base. You pick the wallet on the approval page. The URL can also carry settings, all optional:
+This one URL pays on Solana, Base and Polygon, in these assets:
+
+| Asset | Chains | Notes |
+| - | - | - |
+| USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
+| USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
+| JPYC | Polygon | counted against its own limits in yen |
+
+Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
+
+You pick the wallet on the approval page. The URL can also carry settings, all optional:
 
 | Parameter | Meaning | Default |
 | - | - | - |
 | `solana` | Your Phantom address, so payments are counted per wallet | chosen on the approval page |
-| `base` | Your Rabby / MetaMask address | chosen on the approval page |
+| `base` | Your Rabby / MetaMask address (pays on Base and Polygon) | chosen on the approval page |
 | `network` | `mainnet` or `testnet` (Base Sepolia / Solana Devnet) | `mainnet` |
 | `max` | Per-payment limit in USD (can only be lowered) | `0.10` |
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |
+| `max_jpy` | Per-payment limit for JPYC, in yen (can only be lowered) | `15` |
+| `daily_jpy` | 24-hour JPYC total per wallet, in yen (can only be lowered) | `150` |
+
+USD assets (USDC, USDT) count against `max` / `daily`, JPYC against `max_jpy` / `daily_jpy`. No exchange rate is applied between them.
 
 Example: `https://agentpay.x402jp.com/mcp?network=testnet&max=0.05`. No tool can change these settings.
 
@@ -57,7 +71,7 @@ A link that is not approved expires in 5 minutes, and nothing is paid unless you
 
 | Tool | What it does |
 | - | - |
-| `buy_data` | Finds the best-matching paid endpoint for a request and returns an approval link in one call. Asks for missing input (`confirm_input`) instead of guessing |
+| `buy_data` | Finds the best-matching paid endpoint for a request and returns an approval link in one call. Asks for missing input (`confirm_input`) instead of guessing. Takes `asset` (USDC, USDT, JPYC), `network` (base, solana, polygon) and `path_params` (e.g. a ticker) |
 | `request_x402_payment` | Checks a specific x402 URL and returns an approval link |
 | `get_x402_result` | After you approve: the response, the transaction and the delivery check |
 | `list_bazaar_resources` | Searches x402 services in the CDP Bazaar |
@@ -75,13 +89,14 @@ No tool moves money. A payment happens only when you sign the approval link in y
   - required input that is missing;
   - the price against your limits and the Bazaar listing;
   - payments the seller refused recently;
-  - whether the seller's Solana address can receive USDC;
+  - whether the seller's Solana address can receive the token;
+  - an asset or transfer method this server does not pay (the reason names the asset and chain);
   - whether the facilitator accepts what your wallet signs.
 - The seller's payment terms are checked again when you sign. If only the payee address changed (some sellers rotate it), the payment is rebuilt for the new address.
 - AgentPay402 picks the network in this order:
   1. the network a payment to that seller is known to go through;
   2. Solana through a facilitator known to accept Phantom;
-  3. Base;
+  3. Base or Polygon;
   4. any other Solana option.
 - The front page lists the APIs that have actually been paid and delivered through AgentPay402, each with its transaction.
 

@@ -31,6 +31,11 @@ export function payerKeyOf(payload, req, payerAddress) {
         amount: BigInt(req.amount ?? "0"),
     };
     if (family === "evm") {
+        // Permit2: the facilitator's transaction is found only through the seller's settlement header (checked by its
+        // Transfer payer -> payTo), since a Permit2 nonce leaves no event of its own on the token.
+        const p2 = payload?.payload?.permit2Authorization;
+        if (p2?.nonce !== undefined)
+            return { ...base, payer: String(p2.from ?? payerAddress), key: `permit2:${String(p2.nonce)}` };
         const auth = payload?.payload?.authorization;
         if (!auth?.nonce)
             throw new Error("EVM payload is not an EIP-3009 authorization");
@@ -56,11 +61,11 @@ export function checkBaseTransfer(receipt, k) {
         l.topics?.[1]?.toLowerCase() === topicAddr(k.payer) &&
         l.topics?.[2]?.toLowerCase() === topicAddr(k.payTo));
     if (!hit)
-        return { ok: false, reason: "no USDC Transfer payer->payTo in receipt" };
+        return { ok: false, reason: "no token Transfer payer->payTo in receipt" };
     const transferred = BigInt(hit.data);
     if (transferred !== k.amount)
-        return { ok: false, reason: `USDC Transfer value ${transferred} != ${k.amount}`, transferred };
-    return { ok: true, reason: "USDC transfer matches 402", transferred };
+        return { ok: false, reason: `token Transfer value ${transferred} != ${k.amount}`, transferred };
+    return { ok: true, reason: "token transfer matches 402", transferred };
 }
 /** Pure: does a jsonParsed Solana tx move exactly `amount` of `asset` payer -> payTo? */
 export function checkSolanaTransfer(tx, k) {
@@ -81,7 +86,38 @@ export function checkSolanaTransfer(tx, k) {
     return { ok: true, reason: "USDC transfer matches 402", transferred };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Permit2: only the seller's settlement transaction can be checked, by its Transfer payer -> payTo of `amount`. */
+async function findPermit2(k, headerTx, o) {
+    if (!headerTx)
+        return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: null };
+    let unknownErrors = null;
+    for (let i = 0; i < o.attempts; i++) {
+        try {
+            const receipt = await o.rpc(k.network, "eth_getTransactionReceipt", [headerTx]);
+            unknownErrors = null;
+            if (receipt.result) {
+                const check = checkBaseTransfer(receipt.result, k);
+                if (check.ok || check.transferred !== undefined) {
+                    return { settlement: "verified", tx: headerTx, transferred: check.transferred ?? null, mismatch: check.ok ? undefined : check.reason, headerTxMatched: true, rpc: receipt.rpc };
+                }
+                return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: false, rpc: receipt.rpc };
+            }
+        }
+        catch (e) {
+            if (!(e instanceof RpcUnavailable))
+                throw e;
+            unknownErrors = e.errors;
+        }
+        if (i < o.attempts - 1)
+            await sleep(o.intervalMs);
+    }
+    if (unknownErrors)
+        return { settlement: "unknown", tx: null, transferred: null, headerTxMatched: null, errors: unknownErrors.slice(-4) };
+    return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: false };
+}
 async function findBase(k, headerTx, o) {
+    if (k.key.startsWith("permit2:"))
+        return findPermit2(k, headerTx, o);
     let lastRpc;
     let unknownErrors = null;
     for (let i = 0; i < o.attempts; i++) {

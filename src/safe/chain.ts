@@ -49,6 +49,10 @@ export function payerKeyOf(
     amount: BigInt(req.amount ?? "0"),
   };
   if (family === "evm") {
+    // Permit2: the facilitator's transaction is found only through the seller's settlement header (checked by its
+    // Transfer payer -> payTo), since a Permit2 nonce leaves no event of its own on the token.
+    const p2 = payload?.payload?.permit2Authorization;
+    if (p2?.nonce !== undefined) return { ...base, payer: String(p2.from ?? payerAddress), key: `permit2:${String(p2.nonce)}` };
     const auth = payload?.payload?.authorization;
     if (!auth?.nonce) throw new Error("EVM payload is not an EIP-3009 authorization");
     return { ...base, payer: String(auth.from ?? payerAddress), key: String(auth.nonce).toLowerCase() };
@@ -74,10 +78,10 @@ export function checkBaseTransfer(receipt: any, k: Pick<PayerKey, "payer" | "pay
       l.topics?.[1]?.toLowerCase() === topicAddr(k.payer) &&
       l.topics?.[2]?.toLowerCase() === topicAddr(k.payTo),
   );
-  if (!hit) return { ok: false, reason: "no USDC Transfer payer->payTo in receipt" };
+  if (!hit) return { ok: false, reason: "no token Transfer payer->payTo in receipt" };
   const transferred = BigInt(hit.data);
-  if (transferred !== k.amount) return { ok: false, reason: `USDC Transfer value ${transferred} != ${k.amount}`, transferred };
-  return { ok: true, reason: "USDC transfer matches 402", transferred };
+  if (transferred !== k.amount) return { ok: false, reason: `token Transfer value ${transferred} != ${k.amount}`, transferred };
+  return { ok: true, reason: "token transfer matches 402", transferred };
 }
 
 /** Pure: does a jsonParsed Solana tx move exactly `amount` of `asset` payer -> payTo? */
@@ -123,7 +127,33 @@ export interface FindOptions {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Permit2: only the seller's settlement transaction can be checked, by its Transfer payer -> payTo of `amount`. */
+async function findPermit2(k: PayerKey, headerTx: string | null, o: Required<Omit<FindOptions, "rpc">> & { rpc: RpcCall }): Promise<ChainResult> {
+  if (!headerTx) return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: null };
+  let unknownErrors: string[] | null = null;
+  for (let i = 0; i < o.attempts; i++) {
+    try {
+      const receipt = await o.rpc<any>(k.network, "eth_getTransactionReceipt", [headerTx]);
+      unknownErrors = null;
+      if (receipt.result) {
+        const check = checkBaseTransfer(receipt.result, k);
+        if (check.ok || check.transferred !== undefined) {
+          return { settlement: "verified", tx: headerTx, transferred: check.transferred ?? null, mismatch: check.ok ? undefined : check.reason, headerTxMatched: true, rpc: receipt.rpc };
+        }
+        return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: false, rpc: receipt.rpc };
+      }
+    } catch (e) {
+      if (!(e instanceof RpcUnavailable)) throw e;
+      unknownErrors = e.errors;
+    }
+    if (i < o.attempts - 1) await sleep(o.intervalMs);
+  }
+  if (unknownErrors) return { settlement: "unknown", tx: null, transferred: null, headerTxMatched: null, errors: unknownErrors.slice(-4) };
+  return { settlement: "not_found", tx: null, transferred: null, headerTxMatched: false };
+}
+
 async function findBase(k: PayerKey, headerTx: string | null, o: Required<Omit<FindOptions, "rpc">> & { rpc: RpcCall }): Promise<ChainResult> {
+  if (k.key.startsWith("permit2:")) return findPermit2(k, headerTx, o);
   let lastRpc: string | undefined;
   let unknownErrors: string[] | null = null;
   for (let i = 0; i < o.attempts; i++) {

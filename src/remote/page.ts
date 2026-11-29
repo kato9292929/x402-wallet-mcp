@@ -28,7 +28,7 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     family,
     address: rec.payer,
     url: rec.input.url,
-    amount: rec.priceUsd,
+    amount: rec.price ?? `${rec.priceUsd} USDC`,
     to: rec.payTo,
     chainName: chain.name,
     chainId,
@@ -70,7 +70,7 @@ const $ = (id) => document.getElementById(id);
 const short = (a) => (a && a.length > 16 ? a.slice(0, 6) + "…" + a.slice(-6) : a || "unknown");
 const setFull = (id, text, full) => { $(id).textContent = text; if (full) $(id).title = full; };
 $("host").textContent = new URL(d.url).host;
-$("amount").textContent = d.amount + " USDC";
+$("amount").textContent = d.amount;
 $("chain").textContent = "on " + d.chainName;
 setFull("to", short(d.to), d.to);
 setFull("from", d.address ? short(d.address) : "The wallet you connect", d.address);
@@ -122,7 +122,23 @@ async function connectEvm() {
     if (e && e.code === 4902 && d.chainParams) await eth.request({ method: "wallet_addEthereumChain", params: [d.chainParams] });
     else throw e;
   }
-  return async (req) => ({ signature: await eth.request({ method: "eth_signTypedData_v4", params: [acct, req.typedData] }) });
+  return async (req) => {
+    if (req.approval) {
+      // Permit2 (first payment with this token): approve Permit2 up to the 24-hour limit, then sign the payment.
+      msg("First time with this token: approve Permit2 in your wallet (a transaction; you pay its gas)…");
+      const tx = await eth.request({ method: "eth_sendTransaction", params: [{ from: acct, to: req.approval.to, data: req.approval.data }] });
+      msg("Waiting for the approval to be confirmed…");
+      for (let i = 0; ; i++) {
+        const r = await eth.request({ method: "eth_getTransactionReceipt", params: [tx] }).catch(() => null);
+        if (r && r.status === "0x1") break;
+        if (r && r.status === "0x0") throw new Error("The Permit2 approval failed on chain. Nothing was paid.");
+        if (i > 60) throw new Error("The Permit2 approval was not confirmed in time. Nothing was paid; press Sign again.");
+        await new Promise((res) => setTimeout(res, 2000));
+      }
+      msg("Approve the payment in your wallet…");
+    }
+    return { signature: await eth.request({ method: "eth_signTypedData_v4", params: [acct, req.typedData] }) };
+  };
 }
 $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }

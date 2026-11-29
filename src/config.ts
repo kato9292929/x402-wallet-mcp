@@ -15,6 +15,9 @@ export type CheckMode = "block" | "warn" | "off";
 export interface SpendConfig {
   perCallMaxUsd: string;
   perSessionMaxUsd: string;
+  /** Limits for JPY assets (JPYC), in JPY. Counted apart from the USD limits: no exchange rate is applied. */
+  perCallMaxJpy: string;
+  perSessionMaxJpy: string;
   allowedHosts: string[];
   network: NetworkMode;
   /** Seller Probe: stop when its latest paid verdict is not_delivered (block), only report it (warn), or skip it (off). */
@@ -30,6 +33,8 @@ export interface SpendConfig {
 export const DEFAULT_CONFIG: SpendConfig = {
   perCallMaxUsd: "0.10",
   perSessionMaxUsd: "1.00",
+  perCallMaxJpy: "15",
+  perSessionMaxJpy: "150",
   allowedHosts: [],
   network: "testnet",
   probeMode: "block",
@@ -70,6 +75,8 @@ export function validateConfig(raw: unknown): SpendConfig {
   const cfg: SpendConfig = {
     perCallMaxUsd: String(r.perCallMaxUsd ?? DEFAULT_CONFIG.perCallMaxUsd),
     perSessionMaxUsd: String(r.perSessionMaxUsd ?? DEFAULT_CONFIG.perSessionMaxUsd),
+    perCallMaxJpy: String(r.perCallMaxJpy ?? DEFAULT_CONFIG.perCallMaxJpy),
+    perSessionMaxJpy: String(r.perSessionMaxJpy ?? DEFAULT_CONFIG.perSessionMaxJpy),
     allowedHosts: (r.allowedHosts ?? DEFAULT_CONFIG.allowedHosts) as string[],
     network: (r.network ?? DEFAULT_CONFIG.network) as NetworkMode,
     probeMode: mode(r.probeMode, "probeMode", DEFAULT_CONFIG.probeMode),
@@ -79,6 +86,8 @@ export function validateConfig(raw: unknown): SpendConfig {
   };
   parseUsdToMicros(cfg.perCallMaxUsd);
   parseUsdToMicros(cfg.perSessionMaxUsd);
+  parseUsdToMicros(cfg.perCallMaxJpy);
+  parseUsdToMicros(cfg.perSessionMaxJpy);
   if (!Array.isArray(cfg.allowedHosts) || cfg.allowedHosts.some((h) => typeof h !== "string")) {
     throw new Error("allowedHosts must be an array of host names");
   }
@@ -100,6 +109,8 @@ export function validateConfig(raw: unknown): SpendConfig {
 export const ENV_KEYS: Record<keyof SpendConfig, string> = {
   perCallMaxUsd: "X402_PER_CALL_MAX_USD",
   perSessionMaxUsd: "X402_PER_SESSION_MAX_USD",
+  perCallMaxJpy: "X402_PER_CALL_MAX_JPY",
+  perSessionMaxJpy: "X402_PER_SESSION_MAX_JPY",
   allowedHosts: "X402_ALLOWED_HOSTS",
   network: "X402_NETWORK",
   probeMode: "X402_PROBE_MODE",
