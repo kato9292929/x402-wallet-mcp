@@ -62,7 +62,7 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
         "buy_data). Starts a payment for the x402 API and returns an approval link. Nothing is paid until the user opens the link and signs in " +
         "their own wallet (Phantom on Solana, Rabby / MetaMask on Base and Polygon). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon) " +
         "and JPYC (Polygon). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
-        "apart, JPYC in yen), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
+        "apart, JPYC in JPYC), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
         "facilitator known to refuse Phantom-signed transactions (facilitator_incompatible) and whether the seller's Solana address can " +
         "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
         "user (what happened, whose side, what to do next) and no link. When the checks pass it returns approve_url, payment.chain and " +

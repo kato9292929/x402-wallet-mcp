@@ -39,7 +39,7 @@ This one URL pays on Solana, Base and Polygon, in these assets:
 | - | - | - |
 | USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
 | USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
-| JPYC | Polygon | counted against its own limits in yen |
+| JPYC | Polygon | counted against its own limits, in JPYC |
 
 Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
 
@@ -52,8 +52,8 @@ You pick the wallet on the approval page. The URL can also carry settings, all o
 | `network` | `mainnet` or `testnet` (Base Sepolia / Solana Devnet) | `mainnet` |
 | `max` | Per-payment limit in USD (can only be lowered) | `0.10` |
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |
-| `max_jpy` | Per-payment limit for JPYC, in yen (can only be lowered) | `15` |
-| `daily_jpy` | 24-hour JPYC total per wallet, in yen (can only be lowered) | `150` |
+| `max_jpy` | Per-payment limit for JPYC, in JPYC (can only be lowered) | `15` |
+| `daily_jpy` | 24-hour JPYC total per wallet, in JPYC (can only be lowered) | `150` |
 
 USD assets (USDC, USDT) count against `max` / `daily`, JPYC against `max_jpy` / `daily_jpy`. No exchange rate is applied between them.
 
