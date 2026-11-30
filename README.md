@@ -8,7 +8,7 @@ Site: https://agentpay.x402jp.com · [Terms](https://agentpay.x402jp.com/terms.h
 
 There are two ways to use it:
 
-- **Connector** (`https://agentpay.x402jp.com/mcp`). Works in Claude (web, desktop) and Claude Code. You sign each payment through an approval link. This is the one most people want.
+- **Connector** (`https://agentpay.x402jp.com/mcp`). Works in Claude (web, desktop), Claude Code and Meta's Muse. You sign each payment through an approval link. This is the one most people want.
 - **Claude Code plugin**. Runs on your computer and can pay from a server wallet (CDP, Privy, Crossmint) without a link per payment. See [Claude Code plugin](#claude-code-plugin).
 
 ## Connector
@@ -32,6 +32,12 @@ claude mcp add --transport http agentpay https://agentpay.x402jp.com/mcp
 ```
 
 Add `--scope user` to use it in every project.
+
+**Muse** (Meta's personal agent): Muse has no screen for a connector URL. Send it this in a chat, and it builds an MCP client in its own environment, checks the tools and saves AgentPay402 as a skill:
+
+> Connect to https://agentpay.x402jp.com/mcp over streamable HTTP with no auth. Use a timeout of 60 seconds or more, check the tools with tools/list, then save it as a skill.
+
+The first connection can take over 30 seconds, so a shorter timeout fails. Paying works as in Claude: Muse shows the approval link and you sign in your own wallet. A JPYC payment on Polygon from Muse was confirmed on 2026-11-30 ([transaction](https://polygonscan.com/tx/0x22e1e34088688b931585271ad69d2a6f0a699d416910abc9ded57f9714187ea9)).
 
 This one URL pays on Solana, Base, Polygon and Kaia, in these assets:
 
