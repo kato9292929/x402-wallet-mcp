@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AgentPay402 — Agent payments, without the friction — Claude × x402</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/icon.png" type="image/png" sizes="512x512"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="description" content="Agentic commerce with x402: AgentPay402 lets Claude pay for APIs per call in USDC, USDT or JPYC on Solana, Base and Polygon, checked first and signed by you in your own wallet.">
+<meta name="description" content="Agentic commerce with x402: AgentPay402 lets Claude and Meta's Muse pay for APIs per call in USDC, USDT or JPYC on Solana, Base and Polygon, checked first and signed by you in your own wallet.">
 <meta name="theme-color" content="#151517">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -212,13 +212,15 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
     <ol class="steps">
       <li class="card reveal">
         <span class="num">01</span>
-        <h3>Connect it to Claude</h3>
-        <p>In Claude, open <b>Customize</b> → <b>Connectors</b>, choose <b>+ Add</b> → <b>Add custom connector</b>, paste the URL below, choose <b>No sign in</b> and <b>Add</b>. In Claude Code, run the command instead. This one URL pays on Solana, Base and Polygon: you connect Phantom or Rabby / MetaMask when you approve. It pays in USDC (Base, Solana, Polygon), USDT (Solana, Polygon) and JPYC (Polygon).</p>
+        <h3>Connect it to Claude or Muse</h3>
+        <p>In Claude, open <b>Customize</b> → <b>Connectors</b>, choose <b>+ Add</b> → <b>Add custom connector</b>, paste the URL below, choose <b>No sign in</b> and <b>Add</b>. In Claude Code, run the command instead. Muse has no screen for the URL: send it the Muse message below in a chat, and it connects from its own environment and saves AgentPay402 as a skill (the first connection can take over 30 seconds). This one URL pays on Solana, Base and Polygon: you connect Phantom or Rabby / MetaMask when you approve. It pays in USDC (Base, Solana, Polygon), USDT (Solana, Polygon) and JPYC (Polygon).</p>
         <div class="install">
     <div class="tabs" role="tablist" aria-label="Connect method">
             <button class="tab" role="tab" aria-selected="true" data-cmd="https://agentpay.x402jp.com/mcp">Claude</button>
             <span class="dot">·</span>
             <button class="tab" role="tab" aria-selected="false" data-cmd="claude mcp add --transport http agentpay https://agentpay.x402jp.com/mcp">Claude Code</button>
+            <span class="dot">·</span>
+            <button class="tab" role="tab" aria-selected="false" data-cmd="Connect to https://agentpay.x402jp.com/mcp over streamable HTTP with no auth. Use a timeout of 60 seconds or more, check the tools with tools/list, then save it as a skill.">Muse</button>
             <span class="dot">·</span>
             <button class="tab" role="tab" aria-selected="false" data-cmd="Buy https://jin.x402jp.com/api/jin/series">Prompt</button>
             <span class="dot">·</span>
@@ -234,18 +236,18 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       </li>
       <li class="card reveal">
         <span class="num">02</span>
-        <h3>Ask Claude to buy</h3>
-        <p>Paste a paid API’s URL and say “buy this”, or let Claude find one. AgentPay402 checks the seller, the price, your limits and whether the payment can go through. If a check fails, Claude tells you why and nothing is prepared.</p>
+        <h3>Ask it to buy</h3>
+        <p>Paste a paid API’s URL and say “buy this”, or let Claude or Muse find one. Say “in JPYC” to pay in JPYC. AgentPay402 checks the seller, the price, your limits and whether the payment can go through. If a check fails, it tells you why and nothing is prepared.</p>
       </li>
       <li class="card reveal">
         <span class="num">03</span>
         <h3>Open the link and sign</h3>
-        <p>Claude shows an approval link with the price, the payee, the API and the network. Sign in Phantom on Solana, or Rabby / MetaMask on Base. On a phone, open it in the Phantom app.</p>
+        <p>You get an approval link with the price, the payee, the API and the network. Sign in Phantom on Solana, or Rabby / MetaMask on Base and Polygon. On a phone, open it in the Phantom app.</p>
       </li>
       <li class="card reveal">
         <span class="num">04</span>
-        <h3>Tell Claude “approved”</h3>
-        <p>Claude fetches the result: the API response, the transaction found on chain and the delivery check. A link that isn’t approved expires in 5 minutes.</p>
+        <h3>Say “approved”</h3>
+        <p>The agent fetches the result: the API response, the transaction found on chain and the delivery check. A link that isn’t approved expires in 5 minutes.</p>
       </li>
     </ol>
   </section>
@@ -253,7 +255,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
   <section class="block" id="paid" aria-labelledby="paid-title">
     <p class="kicker reveal">Paid through AgentPay402</p>
     <h2 class="h2 rainbow holo reveal" id="paid-title">APIs Claude has already paid for.</h2>
-    <p class="lede reveal">Real x402 purchases made from Claude with an approval link, signed in a browser wallet and confirmed on chain (Nov 2026). Each “Paid” opens the transaction.</p>
+    <p class="lede reveal">Real x402 purchases made from Claude with an approval link (JIN was also paid in JPYC from Muse), signed in a browser wallet and confirmed on chain (Nov 2026). Each “Paid” opens the transaction.</p>
     <div class="paid-grid reveal">
       <div class="paid-col">
         <p class="paid-head"><span>Base</span><span>Rabby / MetaMask</span></p>
@@ -548,7 +550,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       </article>
       <article class="feat reveal">
         <h3>Spending limits</h3>
-        <p>At most $0.10 per payment and $1.00 per wallet per 24 hours. You can lower them in your connector URL. Claude can’t change them.</p>
+        <p>At most $0.10 per payment and $1.00 per wallet per 24 hours; JPYC is counted apart, at most 15 JPYC per payment and 150 JPYC per 24 hours. You can lower them in your connector URL. The agent can’t change them.</p>
       </article>
       <article class="feat reveal">
         <h3>Payment setup</h3>
@@ -579,7 +581,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 
   <section class="block" aria-labelledby="tools-title">
     <p class="kicker reveal">9 tools</p>
-    <h2 class="h2 rainbow holo reveal" id="tools-title">What Claude can do with it.</h2>
+    <h2 class="h2 rainbow holo reveal" id="tools-title">What your agent can do with it.</h2>
     <dl class="tools reveal">
       <div><dt>buy_data</dt><dd>Find the API for the data you ask for and return your approval link, in one step.</dd></div>
       <div><dt>list_bazaar_resources</dt><dd>Find paid x402 APIs.</dd></div>
@@ -596,7 +598,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
   <section class="block note reveal" aria-label="Keys">
     <p class="kicker">x402 × AI agents</p>
     <h2 class="h2 rainbow holo">Agentic commerce, with you in the loop.</h2>
-    <p>x402 turns HTTP 402 into a payment: an API names its price and an AI agent pays per call in stablecoins such as USDC, USDT or JPYC. AgentPay402 lets Claude do that from your own wallet. It holds no keys, and nothing is paid unless you sign.</p>
+    <p>x402 turns HTTP 402 into a payment: an API names its price and an AI agent pays per call in stablecoins such as USDC, USDT or JPYC. AgentPay402 lets Claude or Muse do that from your own wallet. It holds no keys, and nothing is paid unless you sign.</p>
   </section>
 
   <footer class="foot">
