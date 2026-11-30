@@ -35,7 +35,7 @@ export interface SpendConfig {
 }
 
 export const DEFAULT_CONFIG: SpendConfig = {
-  perCallMaxUsd: "0.10",
+  perCallMaxUsd: "0.20",
   perSessionMaxUsd: "1.00",
   perCallMaxJpy: "15",
   perSessionMaxJpy: "150",

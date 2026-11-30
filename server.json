@@ -121,7 +121,7 @@
           "format": "string",
           "isRequired": false,
           "isSecret": false,
-          "default": "0.10"
+          "default": "0.20"
         },
         {
           "name": "X402_PER_SESSION_MAX_USD",
