@@ -908,6 +908,59 @@ export function describeSolanaMessage(message: Uint8Array, feePayer: string): st
   }
 }
 
+/** Lighthouse instruction names by their first data byte (lighthouse-sdk 3.0.0, LighthouseInstruction). */
+const LIGHTHOUSE_INSTRUCTIONS = [
+  "MemoryWrite", "MemoryClose", "AssertAccountData", "AssertAccountDataMulti", "AssertAccountDelta", "AssertAccountInfo",
+  "AssertAccountInfoMulti", "AssertMintAccount", "AssertMintAccountMulti", "AssertTokenAccount", "AssertTokenAccountMulti",
+  "AssertStakeAccount", "AssertStakeAccountMulti", "AssertUpgradeableLoaderAccount", "AssertUpgradeableLoaderAccountMulti",
+  "AssertSysvarClock", "AssertMerkleTreeAccount", "AssertBubblegumTreeConfigAccount",
+];
+
+/**
+ * The signed transaction in full, to report what a wallet added: every instruction in order with its program, its
+ * data and each account with its role (fee payer, payer, pay-to, their token accounts, the mint) and whether it signs
+ * or is writable. The message itself (no signatures) is kept too, to decode it elsewhere.
+ */
+export async function describeSolanaDetail(message: Uint8Array, want: SolanaPaymentExpectation) {
+  try {
+    const m: any = getCompiledTransactionMessageDecoder().decode(message);
+    if (!Array.isArray(m.instructions)) return { version: m.version, message_base64: getBase64Decoder().decode(message) };
+    const keys: string[] = m.staticAccounts;
+    const h = m.header;
+    const signers = h.numSignerAccounts;
+    const writable = (i: number) => (i < signers ? i < signers - h.numReadonlySignerAccounts : i < keys.length - h.numReadonlyNonSignerAccounts);
+    const tokenProgram = keys.includes(TOKEN_2022_PROGRAM) ? TOKEN_2022_PROGRAM : TOKEN_PROGRAM;
+    const roles: Record<string, string> = {
+      [want.feePayer]: "facilitator fee payer",
+      [want.payer]: "payer (user)",
+      [want.payTo]: "pay-to (seller)",
+      [want.asset]: "token mint",
+      [await ataOf(want.payer, want.asset, tokenProgram)]: "payer's token account",
+      [await ataOf(want.payTo, want.asset, tokenProgram)]: "pay-to's token account",
+    };
+    const names: Record<string, string> = { [COMPUTE_BUDGET_PROGRAM]: "ComputeBudget", [MEMO_PROGRAM]: "Memo", [LIGHTHOUSE_PROGRAM]: "Lighthouse", [TOKEN_PROGRAM]: "Token", [TOKEN_2022_PROGRAM]: "Token-2022" };
+    return {
+      version: m.version,
+      fee_payer: keys[0],
+      message_base64: getBase64Decoder().decode(message),
+      instructions: m.instructions.map((ix: any, i: number) => {
+        const program = keys[ix.programAddressIndex];
+        const data = Buffer.from(ix.data ?? []);
+        return {
+          index: i,
+          program,
+          program_name: names[program] ?? null,
+          ...(program === LIGHTHOUSE_PROGRAM ? { lighthouse_instruction: LIGHTHOUSE_INSTRUCTIONS[data[0]] ?? `unknown (${data[0]})` } : {}),
+          data_hex: data.toString("hex"),
+          accounts: (ix.accountIndices ?? []).map((k: number) => ({ address: keys[k], role: roles[keys[k]] ?? names[keys[k]] ?? null, signer: k < signers, writable: writable(k) })),
+        };
+      }),
+    };
+  } catch (e) {
+    return { error: `unreadable (${(e as Error).message})` };
+  }
+}
+
 export async function solanaPaymentProblem(message: Uint8Array, want: SolanaPaymentExpectation): Promise<string | null> {
   let m: any;
   try {
@@ -1026,6 +1079,7 @@ async function attachSignature(b: BuildRecord, payer: string, signature: string,
       const shape = describeSolanaMessage(new Uint8Array(tx.messageBytes), want!.feePayer);
       const bh = solanaBlockhashes(new Uint8Array(built.messageBytes), new Uint8Array(tx.messageBytes));
       console.log(`[agentpay402] refused signed payment: ${problem} | ${changes} | blockhash ${bh.built} → ${bh.signed} | ${shape}`);
+      console.log(`[agentpay402] refused signed payment detail ${JSON.stringify(await describeSolanaDetail(new Uint8Array(tx.messageBytes), want!))}`);
       throw new FlowError(`The signed transaction does not match the payment shown (${problem} | ${changes} | ${shape}). Nothing was paid.`);
     }
     if (sig.length !== 64 || !verify(null, new Uint8Array(tx.messageBytes), ed25519Key(payer), sig)) {
@@ -1107,6 +1161,7 @@ export async function signAndPay(id: string, token: string | null, signature: st
   if (want) {
     const builtMsg = new Uint8Array(getBase64Encoder().encode(b.messageBytes!));
     result.signed_transaction_shape = describeSolanaMessage(signedMessageOf(payment), want.feePayer);
+    result.signed_transaction_detail = await describeSolanaDetail(signedMessageOf(payment), want);
     result.wallet_changes = solanaWalletChanges(builtMsg, signedMessageOf(payment));
     result.blockhash = solanaBlockhashes(builtMsg, signedMessageOf(payment));
   }
