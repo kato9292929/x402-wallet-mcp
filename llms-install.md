@@ -28,7 +28,7 @@ Optional: `NVM_API_KEY` (Nevermined credit plans).
 
 ## 2. Keep the safe defaults
 
-Leave `X402_NETWORK` at `testnet` (test USDC on Base Sepolia / Solana Devnet) unless the user explicitly asks to spend real USDC. Keep the default limits (`X402_PER_CALL_MAX_USD=0.10`, `X402_PER_SESSION_MAX_USD=1.00`) unless the user gives other values.
+Leave `X402_NETWORK` at `testnet` (test USDC on Base Sepolia / Solana Devnet) unless the user explicitly asks to spend real USDC. Keep the default limits (`X402_PER_CALL_MAX_USD=0.20`, `X402_PER_SESSION_MAX_USD=1.00`) unless the user gives other values.
 
 ## 3. Add the server to the MCP settings
 

@@ -57,7 +57,7 @@ You pick the wallet on the approval page. The URL can also carry settings, all o
 | `solana` | Your Phantom address, so payments are counted per wallet | chosen on the approval page |
 | `base` | Your Rabby / MetaMask address (pays on Base, Polygon and Kaia) | chosen on the approval page |
 | `network` | `mainnet` or `testnet` (Base Sepolia / Solana Devnet) | `mainnet` |
-| `max` | Per-payment limit in USD (can only be lowered) | `0.10` |
+| `max` | Per-payment limit in USD (can only be lowered) | `0.20` |
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |
 | `max_jpy` | Per-payment limit for JPYC, in JPYC (can only be lowered) | `15` |
 | `daily_jpy` | 24-hour JPYC total per wallet, in JPYC (can only be lowered) | `150` |
@@ -150,7 +150,7 @@ The plugin runs in Claude Code (terminal, IDE extensions, the desktop app's Code
 | Phantom address (Solana) / Browser wallet address (Base) | for `browser`: set one or both | — |
 | Nevermined API key | optional, Nevermined credit plans | — |
 | Network | `testnet` or `mainnet` | `testnet` |
-| Per-call / per-session limit (USD) | spending limits | `0.10` / `1.00` |
+| Per-call / per-session limit (USD) | spending limits | `0.20` / `1.00` |
 | Allowed hosts | comma-separated; empty = all hosts | empty |
 | Seller Probe check | `block` / `warn` / `off` | `block` |
 | Bazaar price mismatch | `block` / `warn` / `off` | `warn` |
@@ -191,7 +191,7 @@ Only you can set the limits — in the plugin settings, or in `~/.x402-wallet-mc
 
 ```json
 {
-  "perCallMaxUsd": "0.10",
+  "perCallMaxUsd": "0.20",
   "perSessionMaxUsd": "1.00",
   "allowedHosts": [],
   "network": "testnet",

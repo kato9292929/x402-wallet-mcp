@@ -104,8 +104,8 @@
     "per_call_max_usd": {
       "type": "string",
       "title": "Per-call limit (USD)",
-      "description": "Largest single payment, e.g. 0.10. Anything above it is refused before signing.",
-      "default": "0.10"
+      "description": "Largest single payment, e.g. 0.20. Anything above it is refused before signing.",
+      "default": "0.20"
     },
     "per_session_max_usd": {
       "type": "string",
