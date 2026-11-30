@@ -8,6 +8,7 @@ import {
   getResult,
   phantomBrowseLink,
   solanaPaymentProblem,
+  describeSolanaDetail,
   solanaWalletChanges,
   solanaBlockhashes,
   LIGHTHOUSE_PROGRAM,
@@ -440,6 +441,17 @@ describe("remote: checking a signed Solana payment by its outcome", async () => 
     // Lighthouse variants that can change state are refused.
     const memoryWrite = new web3.TransactionInstruction({ programId: LH, keys: [{ pubkey: ata(payer), isSigner: false, isWritable: true }], data: Buffer.from([0]) });
     expect(await solanaPaymentProblem(msg([...x402, memoryWrite]), want)).toMatch(/not an assertion/);
+  });
+
+  it("details the signed transaction: order, Lighthouse assertion names and each account's role", async () => {
+    const assert6Fp = new web3.TransactionInstruction({ programId: LH, keys: [{ pubkey: feePayer, isSigner: false, isWritable: false }], data: Buffer.from([6, 1]) });
+    const d: any = await describeSolanaDetail(msg([x402[0], x402[1], pay, memo, assert6Fp]), want);
+    expect(d.fee_payer).toBe(want.feePayer);
+    expect(d.instructions.map((i: any) => i.program_name)).toEqual(["ComputeBudget", "ComputeBudget", "Token", "Memo", "Lighthouse"]);
+    expect(d.instructions[4]).toMatchObject({ lighthouse_instruction: "AssertAccountInfoMulti", data_hex: "0601" });
+    expect(d.instructions[4].accounts).toEqual([{ address: want.feePayer, role: "facilitator fee payer", signer: true, writable: true }]);
+    expect(d.instructions[2].accounts.map((a: any) => a.role)).toEqual(["payer's token account", "token mint", "pay-to's token account", "payer (user)"]);
+    expect(typeof d.message_base64).toBe("string");
   });
 
   it("reports what the wallet changed: version, blockhash and instruction count, separately", async () => {
