@@ -1,6 +1,6 @@
 # AgentPay402
 
-**Agent payments, without the friction — Claude × x402.**
+**Agent payments, without the friction — Claude / Muse × x402.**
 
 AgentPay402 lets Claude buy data from paid [x402](https://x402.org) APIs, one request at a time, in USDC, USDT or JPYC from your own wallet. No account, subscription or API key is needed. Claude finds the API and checks the seller, the price and your limits. You sign the payment in Phantom (Solana) or Rabby / MetaMask (Base, Polygon), and then Claude confirms the transfer on chain and the delivery.
 
