@@ -18,7 +18,7 @@ export const REMOTE_INSTRUCTIONS = [
     "query_params (the token, ticker, address, chain or period they named). It finds the endpoint and returns the approval link in one " +
     "call. If it returns confirm_input, fill the listed fields from the user's words or ask the user, then call it again. If it returns " +
     "candidates, pick one (ask the user if unclear) and call request_x402_payment with it. When the user asks to pay in JPYC or USDT, set " +
-    "asset (JPYC is paid on Polygon, or on Kaia when the seller takes it only there). When the user asks to pay with Lightning, set asset BTC: they pay in a wallet app and " +
+    "asset (JPYC is paid on Polygon, or on Kaia when the seller takes it only there). When the user asks to pay with Lightning (sellers using L402 or x402 lnbtc), set asset BTC: they pay in a wallet app and " +
     "paste the payment's preimage on the page, or give it to you for submit_lightning_preimage.",
   "   To look around first, use list_bazaar_resources with a short query, and get_resource_details to read an endpoint's input schema.",
   "2. Show the approval link together with show_user, in the user's language and in full.",

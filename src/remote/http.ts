@@ -62,7 +62,7 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
         "Use to buy one response from a paid API once the endpoint is known (to go from a description of the data to a link in one call, use " +
         "buy_data). Starts a payment for the x402 API and returns an approval link. Nothing is paid until the user opens the link and signs in " +
         "their own wallet (Phantom on Solana, Rabby / MetaMask on Base, Polygon and Kaia). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon), " +
-        "JPYC (Polygon, Kaia) and, only when the user asks to pay with Lightning (asset BTC), BTC over Lightning (x402 lnbtc; the user pays the invoice in a wallet app and pastes its preimage). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
+        "JPYC (Polygon, Kaia) and, only when the user asks to pay with Lightning (asset BTC), BTC over Lightning (L402, or x402 lnbtc; the user pays the invoice in a wallet app and pastes its preimage). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
         "apart, JPYC in JPYC), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
         "facilitator known to refuse Phantom-signed transactions (facilitator_incompatible) and whether the seller's Solana address can " +
         "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
