@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { x402HTTPClient } from "@x402/core/client";
 import { bazaarListedAmount } from "../bazaar.js";
 import { NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName } from "../chains.js";
-import { LnbtcError, checkLnbtcRequirement } from "./lnbtc.js";
+import { LnbtcError, checkL402Requirement, checkLnbtcRequirement } from "./lnbtc.js";
 import { configDir, loadConfig, paymentLogPath, schemePriority } from "../config.js";
 import { SpendGuard } from "../limits.js";
 import { neverminedConfigured, neverminedEnvironment } from "../nevermined.js";
@@ -17,7 +17,7 @@ import { rpcCall } from "../safe/rpc.js";
 import { facilitatorIncompatibleDetail, networkAvoidedDetail, payToAccountMissingDetail, refusalDetail, walletDelegatedDetail, } from "./explain.js";
 import { lookupProbe, probeHost, probeSummary, reportToProbe } from "../safe/probe.js";
 import { RECEIPT_HEADER, WELL_KNOWN_PATH, parseWellKnown, refetch, verifyReceipt, } from "../safe/receipt-verify.js";
-import { describeRequirement, isMppChallenge, parsePaymentRequired, parseSettleResponse, } from "./parse.js";
+import { L402_SCHEME, describeRequirement, isMppChallenge, parsePaymentRequired, parseSettleResponse, } from "./parse.js";
 import { NVM_SCHEME, evaluate, selectRequirement } from "./select.js";
 const MAX_BODY_CHARS = 100_000;
 const SDK_LABEL = "x402-wallet-mcp";
@@ -355,7 +355,15 @@ export class X402Requester {
         const policy = await this.networkPolicy(probeHost(input.url) ?? new URL(input.url).hostname, input);
         const ctx = this.selectionContext(cfg, this.sellerAvoided(pr.accepts, policy.avoidFamily), await this.feePayersToAvoid(input), policy);
         const evaluated = evaluate(pr.accepts, ctx);
-        const selected = selectRequirement(pr.accepts, ctx);
+        let selected = selectRequirement(pr.accepts, ctx);
+        // Lightning (L402 or x402 lnbtc) is paid only when the user asks for it: when it is the only payable option, show
+        // what would be paid then, and say so.
+        let lightningNote;
+        if (!selected && !ctx.asset && pr.accepts.some((a) => chainInfo(a.network)?.family === "lightning")) {
+            selected = selectRequirement(pr.accepts, { ...ctx, asset: "BTC" });
+            if (selected)
+                lightningNote = "Paid only when the user asks to pay with Lightning (asset BTC); otherwise this seller is not paid.";
+        }
         let withinLimits;
         let limitReason;
         if (selected?.priceMicros !== undefined) {
@@ -373,11 +381,13 @@ export class X402Requester {
             url: input.url,
             status: 402,
             paymentRequired: true,
-            x402Version: pr.x402Version,
+            protocol: pr.protocol ?? "x402",
+            ...(pr.protocol === "l402" ? {} : { x402Version: pr.x402Version }),
             resource: pr.resource,
             error: pr.error,
             accepts: evaluated.map((c) => ({ ...describeRequirement(c.requirement), payable: c.usable, reason: c.reason })),
             wouldPay: selected ? describeRequirement(selected) : null,
+            ...(lightningNote ? { wouldPayNote: lightningNote } : {}),
             withinLimits,
             limitReason,
             walletProvider: this.deps.provider?.id ?? "none",
@@ -655,7 +665,7 @@ export class X402Requester {
         if (chainInfo(selected.network)?.family === "lightning") {
             try {
                 const init = buildInit(input);
-                const c = checkLnbtcRequirement({ ...selected.raw, extra: selected.extra }, {
+                const c = selected.scheme === L402_SCHEME ? checkL402Requirement(selected) : checkLnbtcRequirement({ ...selected.raw, extra: selected.extra }, {
                     method: String(init.method),
                     url: input.url,
                     body: init.body ? Buffer.from(String(init.body), "utf8") : new Uint8Array(),
@@ -683,7 +693,10 @@ export class X402Requester {
         }
         if (delegation?.unknown)
             warnings.push(`Could not confirm the paying wallet can sign this payment: ${delegation.unknown}.`);
-        return { kind: "ready", input, cfg, host, rawPaymentRequired: pr.raw, selected, probeOut, warnings, priceCheck, ...(lightning ? { lightning } : {}) };
+        // A 402 that leaves out x402Version (paylog.dev's PAYMENT-REQUIRED header) keeps the version it was read as
+        // (header: v2, body: v1): the payment client needs it stated.
+        const rawPaymentRequired = { ...pr.raw, x402Version: pr.x402Version };
+        return { kind: "ready", input, cfg, host, rawPaymentRequired, selected, probeOut, warnings, priceCheck, ...(lightning ? { lightning } : {}) };
     }
     /** Steps 7-10 for a signed exact-scheme payment: send it, then let the chain decide whether money moved. */
     async payPrepared(prep, payment) {
@@ -736,7 +749,8 @@ export class X402Requester {
         // settling it, so the result is returned at once instead of searching the chain. When the reason
         // says settlement was attempted (it may have landed), the chain is still checked.
         const reason = res.status === 200 ? "" : refusalReason(getHeader, body.encoding === "text" ? body.body : "");
-        const refusedOutright = res.status >= 400 && res.status < 500 && !headerTx && !refusedAtSettlement(reason);
+        // Lightning is paid before the seller answers (the preimage proves it), so a 4xx is never "refused, nothing paid".
+        const refusedOutright = chainInfo(selected.network)?.family !== "lightning" && res.status >= 400 && res.status < 500 && !headerTx && !refusedAtSettlement(reason);
         let chain;
         if (refusedOutright) {
             chain = { settlement: "not_found", tx: null, transferred: null, headerTxMatched: null };

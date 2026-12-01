@@ -26,6 +26,10 @@ export const REMOTE_INSTRUCTIONS = [
   "",
   "Ask the user when the request is ambiguous (which data, which token or address). Prices are usually $0.001–$0.05 per request. " +
     "Nothing is paid until the user signs the approval link in their own wallet.",
+  "",
+  "Stores: when the user asks where they can buy goods or services (not API data) with USDC, JPYC or Lightning, use find_stores, not " +
+    "buy_data. It lists stores where that payment was confirmed and their checkout pages. AgentPay402 does not pay at stores: the user buys " +
+    "and pays on the store's page, and the purchase, delivery and returns are between the user and the store. Show its show_user with the stores.",
 ].join("\n");
 
 /** Local plugin (Claude Code): make_x402_request pays with the configured wallet. */
@@ -43,4 +47,7 @@ export const LOCAL_INSTRUCTIONS = [
   "3. make_x402_request, then show the data and the result's show_user.",
   "",
   "Ask the user when the request is ambiguous (which data, which token or address). Prices are usually $0.001–$0.05 per request.",
+  "",
+  "Stores: when the user asks where they can buy goods or services with USDC, JPYC or Lightning, use find_stores. It only lists stores and " +
+    "their checkout pages; AgentPay402 does not pay there. Show its show_user with the stores.",
 ].join("\n");

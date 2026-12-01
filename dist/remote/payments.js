@@ -15,7 +15,7 @@ import { authorizationUsed, findPayment as defaultFindPayment, payerKeyOf } from
 import { activeFeePayerRefusals, activeRefusals, FEE_PAYER_REFUSAL_TTL_MS, NET_REFUSAL_TTL_MS, } from "../safe/netfail.js";
 import { offerChangedDetail } from "../x402/explain.js";
 import { RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, SHOW_USER_INSTRUCTION, showUserForApproval } from "../notice.js";
-import { describeRequirement } from "../x402/parse.js";
+import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { PaymentError, X402Requester } from "../x402/request.js";
 import { configFor } from "./params.js";
 import { MAX_PENDING_TOTAL, pendingBuckets } from "./limits.js";
@@ -157,7 +157,7 @@ export async function requestPayment(params, input, origin, deps) {
     if (prep.kind === "result")
         return prep.result;
     const sel = prep.selected;
-    if (sel.scheme !== "exact" || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined || !sel.assetInfo) {
+    if ((sel.scheme !== "exact" && sel.scheme !== L402_SCHEME) || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined || !sel.assetInfo) {
         const chain = CHAINS[sel.network];
         throw new PaymentError(`This seller's payment option (${sel.scheme} ${sel.asset ?? "?"} on ${chain?.name ?? sel.network}) cannot be paid with an approval link: ` +
             `only the \`exact\` scheme in a listed asset is paid (${supportedAssetsText()}).`);
@@ -505,6 +505,10 @@ async function buildUnsigned(prep, payer) {
     if (family === "evm" && sel.assetInfo?.eip712 && (extra.name === undefined || extra.version === undefined)) {
         raw = { ...raw, extra: { ...sel.assetInfo.eip712, ...extra } };
     }
+    // A 402 that leaves out maxTimeoutSeconds (paylog.dev's header) would give the authorization no end time: it is
+    // valid for 5 minutes, the time the approval link is open.
+    if (!(typeof raw.maxTimeoutSeconds === "number" && raw.maxTimeoutSeconds > 0))
+        raw = { ...raw, maxTimeoutSeconds: 300 };
     const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] });
     return { family, payload, messageBytes, typedData };
 }
@@ -764,6 +768,59 @@ export function describeSolanaMessage(message, feePayer) {
         return "unreadable";
     }
 }
+/** Lighthouse instruction names by their first data byte (lighthouse-sdk 3.0.0, LighthouseInstruction). */
+const LIGHTHOUSE_INSTRUCTIONS = [
+    "MemoryWrite", "MemoryClose", "AssertAccountData", "AssertAccountDataMulti", "AssertAccountDelta", "AssertAccountInfo",
+    "AssertAccountInfoMulti", "AssertMintAccount", "AssertMintAccountMulti", "AssertTokenAccount", "AssertTokenAccountMulti",
+    "AssertStakeAccount", "AssertStakeAccountMulti", "AssertUpgradeableLoaderAccount", "AssertUpgradeableLoaderAccountMulti",
+    "AssertSysvarClock", "AssertMerkleTreeAccount", "AssertBubblegumTreeConfigAccount",
+];
+/**
+ * The signed transaction in full, to report what a wallet added: every instruction in order with its program, its
+ * data and each account with its role (fee payer, payer, pay-to, their token accounts, the mint) and whether it signs
+ * or is writable. The message itself (no signatures) is kept too, to decode it elsewhere.
+ */
+export async function describeSolanaDetail(message, want) {
+    try {
+        const m = getCompiledTransactionMessageDecoder().decode(message);
+        if (!Array.isArray(m.instructions))
+            return { version: m.version, message_base64: getBase64Decoder().decode(message) };
+        const keys = m.staticAccounts;
+        const h = m.header;
+        const signers = h.numSignerAccounts;
+        const writable = (i) => (i < signers ? i < signers - h.numReadonlySignerAccounts : i < keys.length - h.numReadonlyNonSignerAccounts);
+        const tokenProgram = keys.includes(TOKEN_2022_PROGRAM) ? TOKEN_2022_PROGRAM : TOKEN_PROGRAM;
+        const roles = {
+            [want.feePayer]: "facilitator fee payer",
+            [want.payer]: "payer (user)",
+            [want.payTo]: "pay-to (seller)",
+            [want.asset]: "token mint",
+            [await ataOf(want.payer, want.asset, tokenProgram)]: "payer's token account",
+            [await ataOf(want.payTo, want.asset, tokenProgram)]: "pay-to's token account",
+        };
+        const names = { [COMPUTE_BUDGET_PROGRAM]: "ComputeBudget", [MEMO_PROGRAM]: "Memo", [LIGHTHOUSE_PROGRAM]: "Lighthouse", [TOKEN_PROGRAM]: "Token", [TOKEN_2022_PROGRAM]: "Token-2022" };
+        return {
+            version: m.version,
+            fee_payer: keys[0],
+            message_base64: getBase64Decoder().decode(message),
+            instructions: m.instructions.map((ix, i) => {
+                const program = keys[ix.programAddressIndex];
+                const data = Buffer.from(ix.data ?? []);
+                return {
+                    index: i,
+                    program,
+                    program_name: names[program] ?? null,
+                    ...(program === LIGHTHOUSE_PROGRAM ? { lighthouse_instruction: LIGHTHOUSE_INSTRUCTIONS[data[0]] ?? `unknown (${data[0]})` } : {}),
+                    data_hex: data.toString("hex"),
+                    accounts: (ix.accountIndices ?? []).map((k) => ({ address: keys[k], role: roles[keys[k]] ?? names[keys[k]] ?? null, signer: k < signers, writable: writable(k) })),
+                };
+            }),
+        };
+    }
+    catch (e) {
+        return { error: `unreadable (${e.message})` };
+    }
+}
 export async function solanaPaymentProblem(message, want) {
     let m;
     try {
@@ -857,6 +914,11 @@ async function attachSignature(b, payer, signature, signedTx, want) {
             throw new FlowError("This preimage does not match the invoice's payment hash, so nothing was sent to the seller. Check that the payment completed, then paste its preimage again.");
         }
         const prep = fromJson(b.prep);
+        if (prep.selected.scheme === L402_SCHEME) {
+            // L402: the same request again with `Authorization: L402 <macaroon>:<preimage>` (hex preimage), no x402 header.
+            const macaroon = String(prep.selected.extra.macaroon ?? "");
+            return { headers: { authorization: `L402 ${macaroon}:${preimage.toLowerCase()}` }, payload: { paymentHash: b.lightning.paymentHash } };
+        }
         const resource = prep.rawPaymentRequired.resource;
         const accepted = { ...prep.selected.raw };
         const x402Version = Number(prep.rawPaymentRequired.x402Version ?? 2) || 2;
@@ -893,6 +955,7 @@ async function attachSignature(b, payer, signature, signedTx, want) {
             const shape = describeSolanaMessage(new Uint8Array(tx.messageBytes), want.feePayer);
             const bh = solanaBlockhashes(new Uint8Array(built.messageBytes), new Uint8Array(tx.messageBytes));
             console.log(`[agentpay402] refused signed payment: ${problem} | ${changes} | blockhash ${bh.built} → ${bh.signed} | ${shape}`);
+            console.log(`[agentpay402] refused signed payment detail ${JSON.stringify(await describeSolanaDetail(new Uint8Array(tx.messageBytes), want))}`);
             throw new FlowError(`The signed transaction does not match the payment shown (${problem} | ${changes} | ${shape}). Nothing was paid.`);
         }
         if (sig.length !== 64 || !verify(null, new Uint8Array(tx.messageBytes), ed25519Key(payer), sig)) {
@@ -979,6 +1042,7 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
     if (want) {
         const builtMsg = new Uint8Array(getBase64Encoder().encode(b.messageBytes));
         result.signed_transaction_shape = describeSolanaMessage(signedMessageOf(payment), want.feePayer);
+        result.signed_transaction_detail = await describeSolanaDetail(signedMessageOf(payment), want);
         result.wallet_changes = solanaWalletChanges(builtMsg, signedMessageOf(payment));
         result.blockhash = solanaBlockhashes(builtMsg, signedMessageOf(payment));
     }
@@ -1000,7 +1064,9 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
     if (b.family === "lightning") {
         const delivered = result.status === "fulfilled" || result.status === "recovered_by_retry";
         result.lightning = {
+            protocol: fromJson(b.prep).selected.scheme === L402_SCHEME ? "l402" : "lnbtc",
             payment_hash: b.lightning.paymentHash,
+            delivered,
             // The preimage is the bearer proof of payment: shown only when the data did not arrive, to take up with the seller.
             ...(delivered ? {} : { preimage: signature.trim() }),
             proof: "SHA-256(preimage) equals the invoice's payment hash: paid.",

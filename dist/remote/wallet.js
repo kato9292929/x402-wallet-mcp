@@ -1,5 +1,5 @@
 import { onchainUsdcBalance, testnetFundingNotes } from "../balance.js";
-import { BASE, BASE_SEPOLIA, CHAINS, LNBTC, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
+import { BASE, BASE_SEPOLIA, CHAINS, KAIA, LNBTC, POLYGON, SOLANA, SOLANA_DEVNET } from "../chains.js";
 import { ProviderConfigError, assertChain } from "../providers/types.js";
 /**
  * The owner's own wallets, known only by their public addresses from the connection URL.
@@ -14,11 +14,11 @@ export class AddressWallet {
     /**
      * Solana, Base and Polygon for the network mode (Polygon on mainnet only), with or without addresses in the URL:
      * for a chain with no address, the user connects the wallet on the approval page (Phantom for Solana, Rabby /
-     * MetaMask for Base and Polygon). The `base` address in the URL is the EVM address, used on Polygon too.
+     * MetaMask for Base, Polygon and Kaia). The `base` address in the URL is the EVM address, used on Polygon and Kaia too.
      */
     chains() {
         // Lightning is offered only when the user asks to pay with it (see select.ts).
-        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON, LNBTC];
+        return this.p.network === "testnet" ? [SOLANA_DEVNET, BASE_SEPOLIA] : [SOLANA, BASE, POLYGON, KAIA, LNBTC];
     }
     /**
      * Order of preference when a seller takes several chains at the same price: chains whose address is

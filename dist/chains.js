@@ -11,6 +11,8 @@ export const BASE_SEPOLIA = "eip155:84532";
 export const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
+/** Kaia mainnet (JPYC only). */
+export const KAIA = "eip155:8217";
 /** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
 export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 export const CHAINS = {
@@ -72,6 +74,18 @@ export const CHAINS = {
         ],
         explorerTx: (h) => `https://polygonscan.com/tx/${h}`,
     },
+    [KAIA]: {
+        caip2: KAIA,
+        name: "Kaia",
+        family: "evm",
+        testnet: false,
+        // No USDC is paid on Kaia: JPYC only (the same contract and implementation as on Polygon).
+        usdc: "",
+        assets: [
+            { symbol: "JPYC", address: "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29", decimals: 18, currency: "JPY", transfer: "eip3009", eip712: { name: "JPY Coin", version: "1" } },
+        ],
+        explorerTx: (h) => `https://kaiascan.io/tx/${h}`,
+    },
     [LNBTC]: {
         caip2: LNBTC,
         name: "Lightning",
@@ -91,15 +105,17 @@ const V1_NAMES = {
     solana: SOLANA,
     "solana-devnet": SOLANA_DEVNET,
     polygon: POLYGON,
+    kaia: KAIA,
 };
 /** The networks a user can name (the `network` input): each maps to its mainnet and testnet. */
 export const NETWORK_NAMES = {
     base: [BASE, BASE_SEPOLIA],
     solana: [SOLANA, SOLANA_DEVNET],
     polygon: [POLYGON],
+    kaia: [KAIA],
     lightning: [LNBTC],
 };
-/** "base", "solana", "polygon" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
+/** "base", "solana", "polygon", "kaia" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
 export function networkName(network) {
     const n = normalizeNetwork(network);
     return Object.keys(NETWORK_NAMES).find((k) => NETWORK_NAMES[k].includes(n));
