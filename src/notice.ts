@@ -52,18 +52,6 @@ export function showUserForApproval(
   ].join("\n");
 }
 
-/** Shown with find_stores results: AgentPay402 only points to the store's checkout page. */
-export const STORE_NOTICE = [
-  "Notice",
-  "- AgentPay402 only shows stores and links to their checkout pages. It does not pay: you pay on the store's own checkout page, from your own wallet.",
-  "- The purchase, delivery and returns are between you and the store. AgentPay402 is not a party to them.",
-  "- AgentPay402 never holds your funds, your keys or your personal details: you enter your address and other details on the store's page.",
-  "- A payment method is listed only after a test purchase was paid with it (date shown). The store may change what it accepts.",
-  "- Alpha version: features may change.",
-  `Terms: ${TERMS_URL}`,
-  `Privacy: ${PRIVACY_URL}`,
-].join("\n");
-
 export const SHOW_USER_INSTRUCTION =
   "Show the user show_user together with the approval link: translate it into the user's language and show it in full, without leaving anything out.";
 

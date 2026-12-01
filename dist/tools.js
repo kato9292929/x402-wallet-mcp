@@ -4,8 +4,6 @@ import { onchainUsdcBalance } from "./balance.js";
 import { CHAINS, normalizeNetwork } from "./chains.js";
 import { SpendLimitError } from "./limits.js";
 import { PaymentError } from "./x402/request.js";
-import { findStores } from "./stores/find.js";
-import { STORE_NOTICE } from "./notice.js";
 /** Carries a full result that should be returned with isError: true. */
 export class ResultError extends Error {
     result;
@@ -117,33 +115,6 @@ export function registerReadOnlyTools(register, ctx) {
             return entry;
         }));
         return { provider: provider.id, balances };
-    }));
-    register("find_stores", {
-        title: "Find stores that take stablecoins or Lightning",
-        description: "Use when the user asks where they can buy goods or services (not API data) with USDC, JPYC or Lightning, e.g. \"where can I buy rice " +
-            "with JPYC?\". Returns stores whose payment with that asset was confirmed by a test purchase: the store, its country, the payment " +
-            "methods (asset, network, how the store takes it, steps) with the date each was last confirmed, and the store's checkout URL. " +
-            "Read-only: it never pays and moves no money. The user buys and pays on the store's own page, from their own wallet; AgentPay402 is not " +
-            "part of that purchase. This is separate from buy_data / request_x402_payment, which buy API data over x402. Show the result's show_user " +
-            "with the stores.",
-        inputSchema: {
-            asset: z.string().optional().describe('Payment asset: "USDC", "JPYC" or "BTC" (Lightning)'),
-            network: z.string().optional().describe('Network: "base", "polygon", "lightning", …'),
-            ship_to: z.string().optional().describe('ISO country code the goods must ship to, e.g. "JP" (digital goods always match)'),
-            category: z.string().optional().describe('Category, e.g. "food", "gift cards"'),
-            keyword: z.string().optional().describe('A word for the goods, in any language, e.g. "米" or "rice"'),
-        },
-        annotations: { readOnlyHint: true, openWorldHint: false },
-    }, async (args) => run(async () => {
-        const stores = findStores(args);
-        return {
-            count: stores.length,
-            stores,
-            ...(stores.length ? {} : { message: "No store matches yet: stores are listed only after a test purchase with that payment method went through." }),
-            show_user: STORE_NOTICE,
-            next_step: "List the stores with their checkout URL, payment methods and steps, then show show_user translated into the user's language, in full. " +
-                "Do not offer to pay at the store: the user buys on the store's page.",
-        };
     }));
     register("list_bazaar_resources", {
         title: "List Bazaar resources",
