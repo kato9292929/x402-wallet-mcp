@@ -19,8 +19,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "node scripts/build-stores.mjs && tsc -p tsconfig.json",
-    "stores:check": "node scripts/build-stores.mjs --check",
+    "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:integration": "tsx scripts/integration.ts",

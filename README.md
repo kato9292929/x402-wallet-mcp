@@ -88,7 +88,6 @@ A link that is not approved expires in 5 minutes, and nothing is paid unless you
 | `buy_data` | Finds the best-matching paid endpoint for a request and returns an approval link in one call. Asks for missing input (`confirm_input`) instead of guessing. Takes `asset` (USDC, USDT, JPYC), `network` (base, solana, polygon) and `path_params` (e.g. a ticker) |
 | `request_x402_payment` | Checks a specific x402 URL and returns an approval link |
 | `get_x402_result` | After you approve: the response, the transaction and the delivery check |
-| `find_stores` | Finds stores where goods can be bought with USDC, JPYC or Lightning, with their checkout URL and how to pay. Read-only: AgentPay402 does not pay at stores; you buy on the store's page. Only payment methods a test purchase went through are listed (`data/stores/`) |
 | `list_bazaar_resources` | Searches x402 services in the CDP Bazaar |
 | `get_resource_details` | Shows the price, payment options and input/output for one service |
 | `check_payment_requirements` | Shows what a 402 asks for and whether it fits the limits |
