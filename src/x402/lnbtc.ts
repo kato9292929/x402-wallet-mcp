@@ -317,6 +317,35 @@ export function checkLnbtcRequirement(
   return { invoice: x.invoice as string, decoded, amountMsat: decoded.amountMsat!, expiresAt };
 }
 
+/**
+ * The checks before paying an L402 invoice: those of lnbtc that apply (the invoice decodes and its signature verifies,
+ * mainnet, it has an amount equal to the option's, it was not created in the future, it has not expired), plus a
+ * non-empty macaroon and a single invoice in the 402. L402 has no payTo or request hash to compare.
+ */
+export function checkL402Requirement(
+  r: { network: string; amount?: string; extra: Record<string, unknown> },
+  opts: { now?: number; allowTestnet?: boolean } = {},
+): LnbtcChecked {
+  const now = opts.now ?? Math.floor(Date.now() / 1000);
+  const fail = (reason: string, message: string): never => {
+    throw new LnbtcError(reason, message);
+  };
+  const x = r.extra ?? {};
+  if (r.network !== LNBTC_MAINNET && !(opts.allowTestnet && r.network === LNBTC_TESTNET)) fail("unsupported_network", `network ${r.network} is not Lightning mainnet`);
+  if (typeof x.macaroon !== "string" || !/^[A-Za-z0-9+/=_-]+(,[A-Za-z0-9+/=_-]+)*$/.test(x.macaroon)) fail("invalid_l402_macaroon", "the L402 macaroon is missing or is not base64");
+  if (x.invoiceCount !== undefined && x.invoiceCount !== 1) fail("invalid_l402_invoice_count", `the 402 offers ${String(x.invoiceCount)} different invoices, not one`);
+  if (typeof x.invoice !== "string" || !x.invoice) fail("invalid_l402_invoice_missing", "the invoice is missing");
+  const invoice = (x.invoice as string).trim().toLowerCase();
+  const decoded = decodeBolt11(invoice);
+  if (decoded.currency !== CURRENCY[r.network]) fail("invalid_l402_invoice_currency_mismatch", `the invoice is for "${decoded.currency}", not this network`);
+  if (decoded.amountMsat === null || decoded.amountMsat <= 0n) fail("invalid_l402_invoice_amount_missing", "the invoice has no amount");
+  if (r.amount !== undefined && decoded.amountMsat !== BigInt(r.amount)) fail("invalid_l402_invoice_amount_mismatch", "the invoice amount is not the option's amount");
+  if (decoded.timestamp > now + CLOCK_SKEW_S) fail("invalid_l402_invoice_created_in_future", "the invoice was created in the future");
+  const expiresAt = decoded.timestamp + decoded.expiry;
+  if (now >= expiresAt) fail("invalid_l402_invoice_expired", "the invoice has expired");
+  return { invoice, decoded, amountMsat: decoded.amountMsat!, expiresAt };
+}
+
 /** Whether a preimage (64 lowercase hex) hashes to the payment hash. */
 export function preimageMatches(preimage: string, paymentHash: string): boolean {
   if (!HEX64.test(preimage)) return false;

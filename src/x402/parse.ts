@@ -1,4 +1,8 @@
-import { atomicToMicros, chainInfo, formatAssetAmount, formatMicros, knownAsset, normalizeNetwork, type AssetInfo, type Currency } from "../chains.js";
+import { LNBTC, atomicToMicros, chainInfo, formatAssetAmount, formatMicros, knownAsset, normalizeNetwork, type AssetInfo, type Currency } from "../chains.js";
+import { LNBTC_TESTNET, decodeBolt11 } from "./lnbtc.js";
+
+/** The scheme name given to an L402 challenge read as a payment option (it is not an x402 scheme). */
+export const L402_SCHEME = "l402";
 
 /** A single entry of `accepts`, normalized across x402 v1 / v2 / Nevermined. */
 export interface Requirement {
@@ -34,6 +38,8 @@ export interface ParsedPaymentRequired {
   /** The untouched PaymentRequired object (needed to build the payment payload). */
   raw: Record<string, unknown>;
   source: "header" | "body";
+  /** "l402" when the 402 is an L402 challenge (no x402 PaymentRequired) read as a Lightning payment option. */
+  protocol?: "x402" | "l402";
 }
 
 function decodeBase64Json(value: string): unknown {
@@ -109,12 +115,72 @@ export function parsePaymentRequired(
   }
   if (bodyText) {
     try {
-      return fromObject(JSON.parse(bodyText), "body");
+      const parsed = fromObject(JSON.parse(bodyText), "body");
+      if (parsed) return parsed;
     } catch {
-      return undefined;
+      // not JSON: try L402
     }
   }
-  return undefined;
+  return parseL402(getHeader, bodyText);
+}
+
+/** The parameters of every `L402` (or the former name `LSAT`) challenge in a WWW-Authenticate value. */
+export function l402Challenges(value: string | null | undefined): { macaroon?: string; invoice?: string }[] {
+  if (!value) return [];
+  const out: { macaroon?: string; invoice?: string }[] = [];
+  // One header may hold several challenges ("LSAT macaroon=…, invoice=…, L402 macaroon=…, invoice=…").
+  const re = /(?:^|[\s,])(L402|LSAT)\s+((?:\s*,?\s*[A-Za-z0-9_-]+\s*=\s*(?:"[^"]*"|[^\s,]+))+)/gi;
+  for (let m = re.exec(value); m; m = re.exec(value)) {
+    const params: Record<string, string> = {};
+    for (const p of m[2].matchAll(/([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))/g)) params[p[1].toLowerCase()] = p[2] ?? p[3];
+    // Some implementations name the macaroon `token`.
+    out.push({ macaroon: params.macaroon ?? params.token, invoice: params.invoice });
+  }
+  return out;
+}
+
+/**
+ * An L402 challenge (Lightning Labs' L402 protocol, formerly LSAT) read as one Lightning payment option: first the
+ * WWW-Authenticate header, then `macaroon` (or `token`) and `invoice` in a JSON body. The requirement carries the
+ * invoice's amount (msat), its signing node as payTo, and the macaroon and invoice in `extra`; how many distinct
+ * invoices the 402 offered is kept in `extra.invoiceCount` (only one is paid).
+ */
+export function parseL402(getHeader: (name: string) => string | null | undefined, bodyText: string | undefined): ParsedPaymentRequired | undefined {
+  let found = l402Challenges(getHeader("www-authenticate")).filter((c) => c.invoice);
+  let source: "header" | "body" = "header";
+  if (!found.length && bodyText) {
+    try {
+      const o = JSON.parse(bodyText) as Record<string, unknown>;
+      const mac = typeof o.macaroon === "string" ? o.macaroon : typeof o.token === "string" ? o.token : undefined;
+      if (typeof o.invoice === "string" && o.invoice) found = [{ macaroon: mac, invoice: o.invoice }];
+      source = "body";
+    } catch {
+      // not JSON
+    }
+  }
+  if (!found.length) return undefined;
+  const invoices = [...new Set(found.map((c) => c.invoice!.trim().toLowerCase()))];
+  const first = found[0];
+  let amount: string | undefined;
+  let payTo: string | undefined;
+  let network = LNBTC;
+  try {
+    const d = decodeBolt11(first.invoice!.trim().toLowerCase());
+    amount = d.amountMsat === null ? undefined : d.amountMsat.toString();
+    payTo = d.signingKey;
+    if (d.currency === "tb") network = LNBTC_TESTNET;
+  } catch {
+    // an undecodable invoice is reported by the check before paying
+  }
+  const raw: Record<string, unknown> = {
+    scheme: L402_SCHEME,
+    network,
+    amount,
+    asset: "BTC",
+    payTo,
+    extra: { protocol: "l402", macaroon: first.macaroon ?? "", invoice: first.invoice!.trim(), invoiceCount: invoices.length },
+  };
+  return { x402Version: 0, accepts: [normalizeRequirement(raw, 0, 2)], raw: { l402: true, accepts: [raw] }, source, protocol: "l402" };
 }
 
 /** Settlement receipt from PAYMENT-RESPONSE (v2) or X-PAYMENT-RESPONSE (v1). */

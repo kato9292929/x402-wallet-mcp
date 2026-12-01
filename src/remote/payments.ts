@@ -33,7 +33,7 @@ import {
 } from "../safe/netfail.js";
 import { offerChangedDetail } from "../x402/explain.js";
 import { RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, SHOW_USER_INSTRUCTION, showUserForApproval } from "../notice.js";
-import { describeRequirement } from "../x402/parse.js";
+import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { PaymentError, X402Requester, type ExactPayment, type HttpRequestInput, type Prepared } from "../x402/request.js";
 import { configFor, type RemoteParams } from "./params.js";
 import type { Store } from "./store.js";
@@ -244,7 +244,7 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
   const prep = await requester.prepare(input);
   if (prep.kind === "result") return prep.result;
   const sel = prep.selected;
-  if (sel.scheme !== "exact" || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined || !sel.assetInfo) {
+  if ((sel.scheme !== "exact" && sel.scheme !== L402_SCHEME) || !sel.amount || !sel.payTo || !sel.asset || sel.priceMicros === undefined || !sel.assetInfo) {
     const chain = CHAINS[sel.network];
     throw new PaymentError(
       `This seller's payment option (${sel.scheme} ${sel.asset ?? "?"} on ${chain?.name ?? sel.network}) cannot be paid with an approval link: ` +
@@ -1046,6 +1046,11 @@ async function attachSignature(b: BuildRecord, payer: string, signature: string,
       throw new FlowError("This preimage does not match the invoice's payment hash, so nothing was sent to the seller. Check that the payment completed, then paste its preimage again.");
     }
     const prep = fromJson<Prepared>(b.prep);
+    if (prep.selected.scheme === L402_SCHEME) {
+      // L402: the same request again with `Authorization: L402 <macaroon>:<preimage>` (hex preimage), no x402 header.
+      const macaroon = String((prep.selected.extra as { macaroon?: unknown }).macaroon ?? "");
+      return { headers: { authorization: `L402 ${macaroon}:${preimage.toLowerCase()}` }, payload: { paymentHash: b.lightning.paymentHash } };
+    }
     const resource = (prep.rawPaymentRequired as { resource?: unknown }).resource;
     const accepted = { ...(prep.selected.raw as Record<string, unknown>) };
     const x402Version = Number((prep.rawPaymentRequired as { x402Version?: unknown }).x402Version ?? 2) || 2;
@@ -1183,7 +1188,9 @@ export async function signAndPay(id: string, token: string | null, signature: st
   if (b.family === "lightning") {
     const delivered = result.status === "fulfilled" || result.status === "recovered_by_retry";
     result.lightning = {
+      protocol: fromJson<Prepared>(b.prep).selected.scheme === L402_SCHEME ? "l402" : "lnbtc",
       payment_hash: b.lightning!.paymentHash,
+      delivered,
       // The preimage is the bearer proof of payment: shown only when the data did not arrive, to take up with the seller.
       ...(delivered ? {} : { preimage: signature.trim() }),
       proof: "SHA-256(preimage) equals the invoice's payment hash: paid.",

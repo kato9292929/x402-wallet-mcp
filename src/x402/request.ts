@@ -4,7 +4,7 @@ import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
 import { bazaarListedAmount } from "../bazaar.js";
 import { NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName } from "../chains.js";
-import { LnbtcError, checkLnbtcRequirement } from "./lnbtc.js";
+import { LnbtcError, checkL402Requirement, checkLnbtcRequirement } from "./lnbtc.js";
 import { configDir, loadConfig, paymentLogPath, schemePriority, type SpendConfig } from "../config.js";
 import { SpendGuard, SpendLimitError } from "../limits.js";
 import { NeverminedPayer, neverminedConfigured, neverminedEnvironment } from "../nevermined.js";
@@ -54,6 +54,7 @@ import {
   type WellKnown,
 } from "../safe/receipt-verify.js";
 import {
+  L402_SCHEME,
   describeRequirement,
   isMppChallenge,
   parsePaymentRequired,
@@ -510,7 +511,14 @@ export class X402Requester {
     const policy = await this.networkPolicy(probeHost(input.url) ?? new URL(input.url).hostname, input);
     const ctx = this.selectionContext(cfg, this.sellerAvoided(pr.accepts, policy.avoidFamily), await this.feePayersToAvoid(input), policy);
     const evaluated = evaluate(pr.accepts, ctx);
-    const selected = selectRequirement(pr.accepts, ctx);
+    let selected = selectRequirement(pr.accepts, ctx);
+    // Lightning (L402 or x402 lnbtc) is paid only when the user asks for it: when it is the only payable option, show
+    // what would be paid then, and say so.
+    let lightningNote: string | undefined;
+    if (!selected && !ctx.asset && pr.accepts.some((a) => chainInfo(a.network)?.family === "lightning")) {
+      selected = selectRequirement(pr.accepts, { ...ctx, asset: "BTC" });
+      if (selected) lightningNote = "Paid only when the user asks to pay with Lightning (asset BTC); otherwise this seller is not paid.";
+    }
     let withinLimits: boolean | undefined;
     let limitReason: string | undefined;
     if (selected?.priceMicros !== undefined) {
@@ -527,11 +535,13 @@ export class X402Requester {
       url: input.url,
       status: 402,
       paymentRequired: true,
-      x402Version: pr.x402Version,
+      protocol: pr.protocol ?? "x402",
+      ...(pr.protocol === "l402" ? {} : { x402Version: pr.x402Version }),
       resource: pr.resource,
       error: pr.error,
       accepts: evaluated.map((c) => ({ ...describeRequirement(c.requirement), payable: c.usable, reason: c.reason })),
       wouldPay: selected ? describeRequirement(selected) : null,
+      ...(lightningNote ? { wouldPayNote: lightningNote } : {}),
       withinLimits,
       limitReason,
       walletProvider: this.deps.provider?.id ?? "none",
@@ -817,7 +827,7 @@ export class X402Requester {
     if (chainInfo(selected.network)?.family === "lightning") {
       try {
         const init = buildInit(input);
-        const c = checkLnbtcRequirement(
+        const c = selected.scheme === L402_SCHEME ? checkL402Requirement(selected) : checkLnbtcRequirement(
           { ...(selected.raw as any), extra: selected.extra },
           {
             method: String(init.method),
@@ -907,7 +917,9 @@ export class X402Requester {
     // settling it, so the result is returned at once instead of searching the chain. When the reason
     // says settlement was attempted (it may have landed), the chain is still checked.
     const reason = res.status === 200 ? "" : refusalReason(getHeader, body.encoding === "text" ? body.body : "");
-    const refusedOutright = res.status >= 400 && res.status < 500 && !headerTx && !refusedAtSettlement(reason);
+    // Lightning is paid before the seller answers (the preimage proves it), so a 4xx is never "refused, nothing paid".
+    const refusedOutright =
+      chainInfo(selected.network)?.family !== "lightning" && res.status >= 400 && res.status < 500 && !headerTx && !refusedAtSettlement(reason);
     let chain: ChainResult;
     if (refusedOutright) {
       chain = { settlement: "not_found", tx: null, transferred: null, headerTxMatched: null };
