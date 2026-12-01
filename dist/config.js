@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseUsdToMicros } from "./chains.js";
 export const DEFAULT_CONFIG = {
-    perCallMaxUsd: "0.10",
+    perCallMaxUsd: "0.20",
     perSessionMaxUsd: "1.00",
     perCallMaxJpy: "15",
     perSessionMaxJpy: "150",

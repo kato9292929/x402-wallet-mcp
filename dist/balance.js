@@ -9,6 +9,8 @@ export async function evmUsdcBalance(chain, owner) {
     const info = CHAINS[chain];
     if (!info || info.family !== "evm")
         throw new Error(`Not a supported EVM chain: ${chain}`);
+    if (!info.usdc)
+        throw new Error(`No USDC is paid on ${info.name} (JPYC only)`);
     // balanceOf(address)
     const data = "0x70a08231" + owner.toLowerCase().replace(/^0x/, "").padStart(64, "0");
     const { result } = await rpcCall(chain, "eth_call", [{ to: info.usdc, data }, "latest"]);

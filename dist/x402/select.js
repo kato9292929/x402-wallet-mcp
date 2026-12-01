@@ -1,4 +1,5 @@
 import { chainInfo, isTestnet } from "../chains.js";
+import { L402_SCHEME } from "./parse.js";
 export const NVM_SCHEME = "nvm:erc4337";
 /** sandbox-type keys pay testnets only, live-type keys mainnets only. */
 function nvmEnvIsTestnet(env) {
@@ -16,7 +17,8 @@ export function evaluate(accepts, ctx) {
         if (ctx.avoidNetworks?.includes(r.network)) {
             return { requirement: r, usable: false, reason: `this seller refused a payment on ${r.network} recently`, avoided: true, avoidedBy: "network" };
         }
-        if (!ctx.priority.includes(r.scheme)) {
+        // An L402 challenge is paid like an exact Lightning option: it ranks with "exact".
+        if (!ctx.priority.includes(r.scheme === L402_SCHEME ? "exact" : r.scheme)) {
             return { requirement: r, usable: false, reason: `scheme "${r.scheme}" is not in SCHEME_PRIORITY (${ctx.priority.join(",")})` };
         }
         if (r.scheme === NVM_SCHEME) {
@@ -39,7 +41,7 @@ export function evaluate(accepts, ctx) {
             }
             return { requirement: r, usable: true };
         }
-        if (r.scheme === "exact") {
+        if (r.scheme === "exact" || r.scheme === L402_SCHEME) {
             const testnet = isTestnet(r.network);
             if (testnet === undefined) {
                 return { requirement: r, usable: false, reason: `network ${r.network} is not supported` };
@@ -107,8 +109,8 @@ export function selectRequirement(accepts, ctx) {
         .filter((c) => c.usable)
         .map((c) => c.requirement);
     usable.sort((a, b) => {
-        const pa = ctx.priority.indexOf(a.scheme);
-        const pb = ctx.priority.indexOf(b.scheme);
+        const pa = ctx.priority.indexOf(a.scheme === L402_SCHEME ? "exact" : a.scheme);
+        const pb = ctx.priority.indexOf(b.scheme === L402_SCHEME ? "exact" : b.scheme);
         if (pa !== pb)
             return pa - pb;
         // USDC before USDT / JPYC unless the user named the asset (then only that asset is usable).
