@@ -21,7 +21,8 @@ export const REMOTE_INSTRUCTIONS = [
         "paste the payment's preimage on the page, or give it to you for submit_lightning_preimage.",
     "   To look around first, use list_bazaar_resources with a short query, and get_resource_details to read an endpoint's input schema.",
     "2. Show the approval link together with show_user, in the user's language and in full.",
-    "3. After the user says they approved, call get_x402_result and show the data.",
+    "3. After the user says they approved, call get_x402_result and show the data the user paid for first, as it came: the body as a " +
+        "table (or a list) with its own field names. Explanations or additions come after it, and only if the user asks for them.",
     "",
     "Ask the user when the request is ambiguous (which data, which token or address). Prices are usually $0.001–$0.05 per request. " +
         "Nothing is paid until the user signs the approval link in their own wallet.",
@@ -38,7 +39,8 @@ export const LOCAL_INSTRUCTIONS = [
     "How:",
     "1. list_bazaar_resources with a short query (the provider's name or the kind of data) to find the endpoint.",
     "2. If the endpoint needs input, get_resource_details to read its input schema, and fill the input from the user's request.",
-    "3. make_x402_request, then show the data and the result's show_user.",
+    "3. make_x402_request, then show the data the user paid for first, as it came (the body as a table or a list, with its own field " +
+        "names), and the result's show_user. Explanations or additions come after it, and only if the user asks for them.",
     "",
     "Ask the user when the request is ambiguous (which data, which token or address). Prices are usually $0.001–$0.05 per request.",
 ].join("\n");
