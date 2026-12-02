@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getResourceDetails, listBazaarResources } from "./bazaar.js";
 import { onchainUsdcBalance } from "./balance.js";
-import { CHAINS, normalizeNetwork } from "./chains.js";
+import { CHAINS, LNBTC, normalizeNetwork } from "./chains.js";
 import { SpendLimitError } from "./limits.js";
 import { PaymentError } from "./x402/request.js";
 /** Carries a full result that should be returned with isError: true. */
@@ -47,7 +47,23 @@ export const requestShape = {
         .describe("Request body for POST/PUT/PATCH; objects and arrays are sent as JSON with content-type application/json"),
 };
 export function registerReadOnlyTools(register, ctx) {
-    const { provider, requester, payTool } = ctx;
+    const { provider, requester, payTool, nwc } = ctx;
+    /** Whether to list the NWC Lightning wallet for this `chain` argument (all chains, or Lightning). */
+    const withLightning = (chain) => !!nwc && (!chain || normalizeNetwork(chain) === LNBTC);
+    const lightningEntry = async (balance) => {
+        const entry = { chain: LNBTC, name: "Lightning (NWC)" };
+        try {
+            entry.alias = (await nwc.ready()).alias;
+            if (balance) {
+                const msat = await nwc.balanceMsat();
+                entry.balance_sats = msat === null ? null : Number(msat) / 1000;
+            }
+        }
+        catch (err) {
+            entry.error = err.message;
+        }
+        return entry;
+    };
     const pickChains = (chain) => {
         if (!provider)
             throw new Error(NO_WALLET);
@@ -75,9 +91,12 @@ export function registerReadOnlyTools(register, ctx) {
         inputSchema: { chain: chainArg },
         annotations: { readOnlyHint: true },
     }, async ({ chain }) => run(async () => {
+        const lightning = withLightning(chain) ? [await lightningEntry(false)] : [];
+        if ((!provider || (chain && normalizeNetwork(chain) === LNBTC)) && lightning.length)
+            return { provider: provider?.id ?? "none", addresses: lightning };
         const chains = pickChains(chain);
         const addresses = await Promise.all(chains.map(async (c) => ({ chain: c, name: CHAINS[c]?.name, address: await provider.address(c) })));
-        return { provider: provider.id, addresses };
+        return { provider: provider.id, addresses: [...addresses, ...lightning] };
     }));
     register("get_wallet_balance", {
         title: "Get wallet balance",
@@ -91,6 +110,9 @@ export function registerReadOnlyTools(register, ctx) {
         },
         annotations: { readOnlyHint: true },
     }, async ({ chain, address }) => run(async () => {
+        const lightning = !address && withLightning(chain) ? [await lightningEntry(true)] : [];
+        if ((!provider || (chain && normalizeNetwork(chain) === LNBTC)) && lightning.length)
+            return { provider: provider?.id ?? "none", balances: lightning };
         const isEvm = address ? /^0x[0-9a-fA-F]{40}$/.test(address) : false;
         const chains = pickChains(chain).filter((c) => !address || (CHAINS[c]?.family === "evm") === isEvm);
         if (address && !chains.length)
@@ -114,7 +136,7 @@ export function registerReadOnlyTools(register, ctx) {
             }
             return entry;
         }));
-        return { provider: provider.id, balances };
+        return { provider: provider.id, balances: [...balances, ...lightning] };
     }));
     register("list_bazaar_resources", {
         title: "List Bazaar resources",

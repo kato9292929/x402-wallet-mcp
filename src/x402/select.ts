@@ -33,6 +33,11 @@ export interface SelectionContext {
    * USDC is chosen first; USDT and JPYC only when the seller offers nothing else this wallet can pay.
    */
   asset?: string;
+  /**
+   * A Lightning wallet pays without a person approving each payment (NWC on the local server): Lightning options are
+   * then payable without asset BTC (still after USDC and the other assets when the seller offers them too).
+   */
+  lightningAuto?: boolean;
 }
 
 /** sandbox-type keys pay testnets only, live-type keys mainnets only. */
@@ -109,7 +114,7 @@ export function evaluate(accepts: Requirement[], ctx: SelectionContext): Candida
       }
       // Lightning only when the user asked to pay with it: its flow (pay in a wallet app, then paste the preimage) is
       // heavier than a single signature, so it is never picked on its own.
-      if (chain?.family === "lightning" && ctx.asset?.toUpperCase() !== "BTC") {
+      if (chain?.family === "lightning" && ctx.asset?.toUpperCase() !== "BTC" && !ctx.lightningAuto) {
         return { requirement: r, usable: false, reason: "Lightning is used only when the user asks to pay with Lightning (asset BTC)" };
       }
       if (ctx.asset && r.assetInfo.symbol !== ctx.asset.toUpperCase()) {
