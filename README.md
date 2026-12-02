@@ -73,6 +73,18 @@ Lightning (`lnbtc`): before a link is made, the server runs every check the x402
 
 Example: `https://agentpay.x402jp.com/mcp?network=testnet&max=0.05`. No tool can change these settings.
 
+### Crossmint (staging, Base Sepolia)
+
+On a Base Sepolia link (`?network=testnet`), the approval page can also sign with a Crossmint wallet instead of a browser wallet, when the server has a Crossmint staging client key (`CROSSMINT_CLIENT_API_KEY_STAGING`). This is being tested in staging; it is not offered on mainnet.
+
+1. Press **Sign with Crossmint (email / passkey)** and log in with the code Crossmint emails you (Crossmint Auth, staging).
+2. The first time, choose how the wallet signs: a **passkey** on this device, or a **code emailed** each time. The same login finds the same wallet next time. AgentPay402 never holds the wallet's keys, and never receives your email: the login and the wallet are between your browser and Crossmint.
+3. Send test USDC on Base Sepolia to the wallet address shown ([Circle faucet](https://faucet.circle.com)). Crossmint's own `stagingFund` gives USDXM, not the USDC x402 sellers take.
+4. Before its first payment, the page puts the wallet on chain with one transaction of no value: a Crossmint wallet is an ERC-4337 smart account, and sellers check a smart account's signature with its own `isValidSignature` (ERC-1271), which needs it deployed (most facilitators do not deploy an ERC-6492 wallet themselves). The setup transaction is shown in the result (`wallet_setup`).
+5. The payment is signed with the wallet's signer (EIP-712, as with Rabby). The server checks it with the wallet's `isValidSignature` before sending it, and sends the plain signature (the ERC-6492 wrapper removed).
+
+The Crossmint SDK is bundled for the page from pinned versions (`scripts/build-crossmint.mjs`, `public/crossmint/`) and loaded only when Crossmint is chosen.
+
 ### How a payment works
 
 1. **Ask Claude to buy.** Name the provider or the kind of data (for example "Nansen smart money netflow on Base" or "BTC price"), or paste a paid API's URL and say "buy this". AgentPay402 checks the seller, the price, your limits and whether the payment can go through. If a check fails, Claude tells you why and nothing is prepared.

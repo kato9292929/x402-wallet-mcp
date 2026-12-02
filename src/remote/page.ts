@@ -1,5 +1,5 @@
 import qrcode from "qrcode-generator";
-import { CHAINS } from "../chains.js";
+import { BASE_SEPOLIA, CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink, type PendingRecord } from "./payments.js";
 
@@ -12,6 +12,14 @@ const SOLANA_WEB3 = {
 // Bitcoin Connect (Alby): connects a WebLN / NWC wallet in the browser and pays the invoice; its modal also shows the
 // invoice as a QR code for other wallets. Pinned; the wallet connection stays in the browser.
 const BITCOIN_CONNECT = "https://cdn.jsdelivr.net/npm/@getalby/bitcoin-connect@3.12.3/+esm";
+
+/** Crossmint on the approval page: staging only (Base Sepolia), when a client API key for it is configured. */
+export const CROSSMINT_SDK_PATH = "/crossmint/wallets-1.24.1.js";
+function crossmintFor(network: string): { apiKey: string; chain: string; sdk: string } | null {
+  const apiKey = process.env.CROSSMINT_CLIENT_API_KEY_STAGING?.trim();
+  if (!apiKey || network !== BASE_SEPOLIA) return null;
+  return { apiKey, chain: "base-sepolia", sdk: CROSSMINT_SDK_PATH };
+}
 
 /** The approval page's own URL as an SVG QR code, so a phone wallet user can open the page on the phone. */
 function pageQr(url: string): string {
@@ -50,6 +58,7 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     expiresAt: rec.expiresAt,
     phantom: family === "solana" ? phantomBrowseLink(pageUrl, origin) : null,
     bitcoinConnect: family === "lightning" ? BITCOIN_CONNECT : null,
+    crossmint: crossmintFor(rec.network),
   };
   const json = JSON.stringify(d).replace(/</g, "\\u003c");
   return `<!doctype html>
@@ -93,6 +102,24 @@ ${
 <div class="btns"><button id="lnsend"><span>Send preimage</span></button></div>
 </div>
 <div class="btns"><button id="reject">Reject</button><button id="approve"><span>Sign</span></button></div>
+<div id="cm" hidden style="margin-top:12px">
+<div class="btns" style="margin-top:0"><button id="cmstart" style="flex:1"><span>Sign with Crossmint (email / passkey)</span></button></div>
+<div id="cmlogin" hidden style="margin-top:10px">
+<input id="cmemail" type="email" placeholder="Your email (Crossmint sends a code)" autocomplete="email" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
+<div class="btns"><button id="cmsend"><span>Send code</span></button></div>
+<input id="cmcode" hidden placeholder="Code from the email" autocomplete="one-time-code" inputmode="numeric" style="width:100%;margin-top:8px;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
+<div class="btns" id="cmverifyrow" hidden><button id="cmverify"><span>Log in</span></button></div>
+<div id="cmsignerrow" hidden style="margin-top:10px">
+<p class="lead" style="margin:0 0 6px">New wallet: how do you want to sign?</p>
+<label style="display:block;margin:4px 0"><input type="radio" name="cmsigner" value="passkey" checked> Passkey (this device's fingerprint / face / PIN)</label>
+<label style="display:block;margin:4px 0"><input type="radio" name="cmsigner" value="email"> A code emailed to you each time</label>
+</div>
+<div id="cmotprow" hidden style="margin-top:8px">
+<input id="cmotp" placeholder="Code Crossmint emailed you to sign" autocomplete="one-time-code" inputmode="numeric" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
+<div class="btns"><button id="cmotpok"><span>Confirm code</span></button></div>
+</div>
+</div>
+</div>
 <p id="msg"></p>
 <a id="applink" class="applink" hidden>On a phone: open in the Phantom app</a>
 </main>
@@ -215,6 +242,103 @@ async function payLightning() {
 $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }
   catch (e) { msg(e.message, "err"); }
+};
+// Crossmint (staging, Base Sepolia): log in with an emailed code, use the user's own wallet (passkey or email-code
+// signer; AgentPay402 holds no key), deploy it once before its first payment, then sign the same payment.
+if (d.crossmint && d.family === "evm") $("cm").hidden = false;
+const radioSigner = () => (document.querySelector('input[name="cmsigner"]:checked') || {}).value || "passkey";
+function waitClick(id) { return new Promise((res) => { $(id).onclick = () => res(); }); }
+async function crossmintWallet() {
+  const sdk = await import(d.crossmint.sdk);
+  const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
+  const auth = sdk.CrossmintAuthClient.from(crossmint);
+  $("cmlogin").hidden = false;
+  let jwt = null;
+  try { const m = await auth.handleRefreshAuthMaterial(); jwt = m && m.jwt; } catch {}
+  let email = null;
+  if (!jwt) {
+    msg("Enter your email: Crossmint sends you a one-time code.");
+    await waitClick("cmsend");
+    email = $("cmemail").value.trim();
+    const sent = await auth.sendEmailOtp(email);
+    $("cmcode").hidden = false; $("cmverifyrow").hidden = false;
+    msg("Enter the code Crossmint emailed to " + email + ".");
+    await waitClick("cmverify");
+    const secret = await auth.confirmEmailOtp(email, sent.emailId, $("cmcode").value.trim());
+    const m = await auth.handleRefreshAuthMaterial(secret);
+    jwt = m && m.jwt;
+    if (!jwt) throw new Error("Crossmint login failed. Nothing was paid.");
+    if (m.user && m.user.email) email = m.user.email;
+  }
+  crossmint.setJwt(jwt);
+  const wallets = sdk.CrossmintWallets.from(crossmint);
+  const options = {
+    callbacks: {
+      onAuthRequired: async (_type, _locator, needsAuth, sendOtp, verifyOtp, reject) => {
+        if (!needsAuth) return;
+        await sendOtp();
+        $("cmotprow").hidden = false;
+        msg("Crossmint emailed you a code to sign: enter it below.");
+        await waitClick("cmotpok");
+        try { await verifyOtp($("cmotp").value.trim()); } catch (e) { reject(); throw e; }
+        $("cmotprow").hidden = true;
+      },
+    },
+  };
+  let wallet;
+  try { wallet = await wallets.getWallet({ chain: d.crossmint.chain, options }); } catch { wallet = null; }
+  if (!wallet) {
+    $("cmsignerrow").hidden = false;
+    msg("No Crossmint wallet yet: choose how to sign, then press the Crossmint button again.");
+    await waitClick("cmstart");
+    const kind = radioSigner();
+    const recovery = kind === "email" ? { type: "email", email } : { type: "passkey", name: "AgentPay402" };
+    msg(kind === "passkey" ? "Create a passkey when your browser asks…" : "Creating your wallet…");
+    wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [recovery], options });
+    $("cmsignerrow").hidden = true;
+  }
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
+}
+$("cmstart").onclick = async () => {
+  $("cmstart").disabled = $("approve").disabled = true;
+  try {
+    msg("Loading Crossmint…");
+    const { evm } = await crossmintWallet();
+    const addr = evm.address;
+    if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
+    d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
+    // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
+    // transaction to itself), before its first payment.
+    let setupTx = null;
+    const code = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
+    if (!code || code === "0x") {
+      msg("One-time setup: putting your Crossmint wallet on chain (a transaction with no value)…");
+      const tx = await evm.sendTransaction({ to: addr, value: 0n });
+      setupTx = (tx && (tx.hash || tx.transactionHash)) || null;
+      for (let i = 0; i < 30; i++) {
+        const c = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
+        if (c && c !== "0x") break;
+        if (i === 29) throw new Error("The wallet setup was not confirmed in time. Nothing was paid; press the Crossmint button again.");
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    msg("Preparing the payment…");
+    const req = await post("build", { payer: addr });
+    if (req.payTo && req.payTo !== d.to) { d.to = req.payTo; setFull("to", short(req.payTo), req.payTo); }
+    const td = JSON.parse(req.typedData);
+    delete td.types.EIP712Domain;
+    msg("Approve the payment in Crossmint…");
+    const res = await evm.signTypedData({ domain: td.domain, types: td.types, primaryType: td.primaryType, message: td.message, chain: d.crossmint.chain });
+    const signature = typeof res === "string" ? res : res && res.signature;
+    if (!signature) throw new Error("Crossmint returned no signature. Nothing was paid.");
+    msg("Paying…");
+    const r = await post("sign", { signature, setupTx });
+    if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
+    else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + ". Go back to Claude and say you approved.", r.paid === false ? "" : "err");
+  } catch (e) {
+    $("cmstart").disabled = $("approve").disabled = false;
+    msg("Not signed: " + (e && e.message ? e.message : e), "err");
+  }
 };
 $("approve").onclick = async () => {
   $("approve").disabled = true;

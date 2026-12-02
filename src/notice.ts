@@ -20,7 +20,7 @@ export const NOTICE = [
 /** Shown with an approval link: how to pay, then the notice. Solana adds the phone link. */
 export function showUserForApproval(
   family: "solana" | "evm" | "lightning",
-  pay: { asset?: string; chain?: string; jpy?: boolean; permit2?: boolean } = {},
+  pay: { asset?: string; chain?: string; jpy?: boolean; permit2?: boolean; crossmint?: boolean } = {},
 ): string {
   return [
     "How to pay",
@@ -44,6 +44,14 @@ export function showUserForApproval(
       ? ["   JPYC payments count against their own limits in JPYC (per payment and per 24 hours), apart from the dollar limits."]
       : []),
     ...(family === "solana" ? ["   On a phone, open the Phantom app link instead, to sign in the Phantom app."] : []),
+    ...(pay.crossmint
+      ? [
+          "   No browser wallet? Press \"Sign with Crossmint\" on the page instead: log in with a code Crossmint emails you, and create a",
+          "   Crossmint wallet that signs with a passkey or an emailed code (the same login finds the same wallet next time). Send test USDC on",
+          "   Base Sepolia to the wallet address shown, from https://faucet.circle.com. Base Sepolia only, for testing. The first payment",
+          "   first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys.",
+        ]
+      : []),
     '3. Come back here and say "approved". Claude then fetches the result and shows you the data.',
     `   The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so come back soon.`,
     "The link expires in 5 minutes. If your wallet warns that the request could not be simulated, cancel: nothing is paid.",
