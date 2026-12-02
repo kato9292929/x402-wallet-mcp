@@ -67,7 +67,7 @@ export function evaluate(accepts, ctx) {
             }
             // Lightning only when the user asked to pay with it: its flow (pay in a wallet app, then paste the preimage) is
             // heavier than a single signature, so it is never picked on its own.
-            if (chain?.family === "lightning" && ctx.asset?.toUpperCase() !== "BTC") {
+            if (chain?.family === "lightning" && ctx.asset?.toUpperCase() !== "BTC" && !ctx.lightningAuto) {
                 return { requirement: r, usable: false, reason: "Lightning is used only when the user asks to pay with Lightning (asset BTC)" };
             }
             if (ctx.asset && r.assetInfo.symbol !== ctx.asset.toUpperCase()) {

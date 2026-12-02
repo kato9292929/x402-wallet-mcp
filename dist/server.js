@@ -28,6 +28,7 @@ export function createServer(opts) {
         guard,
         nevermined: new NeverminedPayer(),
         fetch: opts.fetch,
+        nwc: opts.nwc ?? null,
     });
     const server = new McpServer({ name: "agentpay402-mcp", version: VERSION }, { instructions: LOCAL_INSTRUCTIONS });
     const pickChains = (chain) => {
@@ -85,6 +86,9 @@ export function createServer(opts) {
             provider: provider?.id ?? "none",
             reason: status.reason,
             chains: provider?.chains() ?? [],
+            lightning: opts.nwc
+                ? await opts.nwc.ready().then((r) => ({ nwc: "configured", alias: r.alias, pay_invoice: true }), (e) => ({ nwc: "configured", error: e.message }))
+                : { nwc: "not configured (NWC_CONNECTION_STRING)" },
             nevermined: neverminedConfigured()
                 ? { configured: true, environment: neverminedEnvironment(), delegation: process.env.NVM_DELEGATION_ID ? "NVM_DELEGATION_ID" : "auto (created on first payment)" }
                 : { configured: false },
@@ -100,7 +104,8 @@ export function createServer(opts) {
     // ---------------------------------------------------------------- payment tools
     server.registerTool("make_x402_request", {
         title: "Make an x402 request",
-        description: "Calls a URL and, if it answers HTTP 402, pays for it with the configured wallet (USDC, x402 `exact`) or Nevermined credits, then returns " +
+        description: "Calls a URL and, if it answers HTTP 402, pays for it with the configured wallet (USDC, x402 `exact`), Nevermined credits, or Lightning " +
+            "(L402 / x402 lnbtc, through the NWC wallet when NWC_CONNECTION_STRING is set), then returns " +
             "the response. THIS SPENDS MONEY. Before signing it checks the owner's host allowlist, per-call and per-session limits, the seller's Seller Probe " +
             "record, required input, the Bazaar price and remembered refusals, and stops without paying if any check fails (status `blocked` with a reason). " +
             "After paying it confirms the transfer on chain and, if the seller did not deliver, refetches once with the same payment when the seller supports " +
@@ -115,7 +120,7 @@ export function createServer(opts) {
         r.show_user =
             provider?.id === "browser" ? showUserForApproval(String(r.payment?.network ?? "").startsWith("solana:") ? "solana" : "evm") : NOTICE;
         // A purchase that did not deliver is reported as a tool error so clients notice it.
-        if (["blocked", "not_delivered", "rejected_by_seller"].includes(r.status))
+        if (["blocked", "not_delivered", "rejected_by_seller", "unknown"].includes(r.status))
             throw new ResultError(r);
         return r;
     }));
@@ -124,6 +129,7 @@ export function createServer(opts) {
         requester,
         fetch: opts.fetch,
         payTool: "make_x402_request",
+        nwc: opts.nwc ?? null,
     });
     return server;
 }

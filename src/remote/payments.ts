@@ -35,6 +35,7 @@ import { offerChangedDetail } from "../x402/explain.js";
 import { RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, SHOW_USER_INSTRUCTION, showUserForApproval } from "../notice.js";
 import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { chainReader, checkSmartWalletSignature, type ChainReader } from "./smart-signature.js";
+import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
 import { PaymentError, X402Requester, type ExactPayment, type HttpRequestInput, type Prepared } from "../x402/request.js";
 import { configFor, type RemoteParams } from "./params.js";
 import type { Store } from "./store.js";
@@ -1058,19 +1059,7 @@ async function attachSignature(
     if (!b.lightning || !preimageMatches(preimage, b.lightning.paymentHash)) {
       throw new FlowError("This preimage does not match the invoice's payment hash, so nothing was sent to the seller. Check that the payment completed, then paste its preimage again.");
     }
-    const prep = fromJson<Prepared>(b.prep);
-    if (prep.selected.scheme === L402_SCHEME) {
-      // L402: the same request again with `Authorization: L402 <macaroon>:<preimage>` (hex preimage), no x402 header.
-      const macaroon = String((prep.selected.extra as { macaroon?: unknown }).macaroon ?? "");
-      return { headers: { authorization: `L402 ${macaroon}:${preimage.toLowerCase()}` }, payload: { paymentHash: b.lightning.paymentHash } };
-    }
-    const resource = (prep.rawPaymentRequired as { resource?: unknown }).resource;
-    const accepted = { ...(prep.selected.raw as Record<string, unknown>) };
-    const x402Version = Number((prep.rawPaymentRequired as { x402Version?: unknown }).x402Version ?? 2) || 2;
-    const sent = { x402Version, ...(resource ? { resource } : {}), accepted, payload: { preimage } };
-    const headers = new x402HTTPClient(new x402Client()).encodePaymentSignatureHeader(sent as any);
-    // payerKeyOf reads the payment hash; the preimage is not kept in the payload record.
-    return { headers, payload: { paymentHash: b.lightning.paymentHash } };
+    return lightningPaymentHeaders(fromJson<Prepared>(b.prep), preimage, b.lightning.paymentHash);
   }
   const payload = fromJson<Record<string, any>>(b.payload);
   if (b.family === "solana") {

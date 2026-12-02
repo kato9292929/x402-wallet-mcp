@@ -45,4 +45,6 @@ export const LOCAL_INSTRUCTIONS = [
     "names), and the result's show_user. Explanations or additions come after it, and only if the user asks for them.",
   "",
   "Ask the user when the request is ambiguous (which data, which token or address). Prices are usually $0.001–$0.05 per request.",
+  "When the owner set NWC_CONNECTION_STRING, Lightning sellers (L402, x402 lnbtc) are paid from their own Lightning wallet without an " +
+    "approval step, within their per-payment and 24-hour limits in sats.",
 ].join("\n");

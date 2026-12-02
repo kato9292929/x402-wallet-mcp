@@ -199,6 +199,49 @@ Test USDC for Base Sepolia and Solana Devnet: [Circle faucet](https://faucet.cir
 
 Only `make_x402_request` moves money.
 
+### Lightning over NWC (no approval step)
+
+With `NWC_CONNECTION_STRING` set, the plugin pays Lightning sellers (L402, and x402 `lnbtc`) from your own Lightning wallet over [Nostr Wallet Connect](https://github.com/nostr-protocol/nips/blob/master/47.md), without asking each time. This works with any `WALLET_PROVIDER`, including `none`, so USDC can be paid by a server wallet and Lightning by NWC. The remote connector does not do this: it has no way to tell who is calling, so it keeps the approval link.
+
+- Every check runs as before:
+  - the sats limits (`X402_PER_CALL_MAX_SATS` 150 per payment, plus the `X402_PER_CALL_MAX_FEE_SATS` 10 routing allowance; `X402_PER_SESSION_MAX_SATS` 1,500 per session)
+  - Seller Probe
+  - the BOLT11 checks (signature, mainnet, amount, expiry). An invoice that expires within 60 seconds is not paid.
+- After paying:
+  - The preimage is checked against the invoice's payment hash before anything is sent.
+  - The request is sent again with `Authorization: L402 <macaroon>:<preimage>` (L402) or the x402 `PAYMENT-SIGNATURE` (lnbtc).
+  - The result has `lightning: { protocol, payment_hash, fees_paid_sats }`.
+- When the outcome is not clear:
+  - **The wallet refuses** (NIP-47 `QUOTA_EXCEEDED`, `INSUFFICIENT_BALANCE`, `RATE_LIMITED`, `RESTRICTED`, …): `blocked` with the code; nothing is counted.
+  - **The wallet times out or the connection drops:** the invoice is never paid again. The wallet is asked once (`lookup_invoice`). If that does not settle it, the result is `unknown` with the payment hash, and it stays counted.
+  - **The preimage does not match:** `unknown`; nothing is sent to the seller.
+- Treat the connection string as a password. It is never logged, returned or written to `~/.x402-wallet-mcp/`; neither are preimages.
+- Create a connection **just for this**, with a small **budget** in your wallet. Your wallet's budget is a second limit on top of AgentPay402's.
+
+Claude Code:
+
+```bash
+claude mcp add agentpay402 -e WALLET_PROVIDER=none -e NWC_CONNECTION_STRING=nostr+walletconnect://... -- npx -y agentpay402-mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "agentpay402": {
+      "command": "npx",
+      "args": ["-y", "agentpay402-mcp"],
+      "env": { "WALLET_PROVIDER": "none", "NWC_CONNECTION_STRING": "nostr+walletconnect://..." }
+    }
+  }
+}
+```
+
+`npx agentpay402-mcp status` shows whether the NWC wallet answers and allows `pay_invoice` (its alias, never the string). `get_wallet_balance` lists it as `lightning` with its balance in sats.
+
+Wallets confirmed with a real payment: none yet (being tested).
+
 ### Spending limits and checks
 
 Only you can set the limits — in the plugin settings, or in `~/.x402-wallet-mcp/config.json`, which wins over the plugin settings. No tool lets Claude change them. The server only reads `config.json`, and re-reads it on every payment, so edits apply without a restart.

@@ -49,6 +49,7 @@
   "license": "MIT",
   "dependencies": {
     "@coinbase/cdp-sdk": "1.60.0",
+    "@getalby/sdk": "9.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/curves": "^1.9.7",
     "@privy-io/node": "^0.38.0",

@@ -3,8 +3,10 @@ import { promises as fs } from "node:fs";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
 import { bazaarListedAmount } from "../bazaar.js";
-import { NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName } from "../chains.js";
-import { LnbtcError, checkL402Requirement, checkLnbtcRequirement } from "./lnbtc.js";
+import { LNBTC, NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName, parseUsdToMicros } from "../chains.js";
+import { LnbtcError, checkL402Requirement, checkLnbtcRequirement, preimageMatches } from "./lnbtc.js";
+import { lightningPaymentHeaders } from "./lightning-headers.js";
+import { NwcRefusedError, redact, type NwcPayer } from "../lightning/nwc.js";
 import { configDir, loadConfig, paymentLogPath, schemePriority, type SpendConfig } from "../config.js";
 import { SpendGuard, SpendLimitError } from "../limits.js";
 import { NeverminedPayer, neverminedConfigured, neverminedEnvironment } from "../nevermined.js";
@@ -119,6 +121,8 @@ export interface Deps {
   /** Overrides where refusals are kept (the remote server keeps them in its store). */
   netFailures?: NetFailureStore;
   report?: (r: ProbeReport) => Promise<boolean>;
+  /** The user's Lightning wallet over NWC (local server): pays L402 / x402 lnbtc invoices without an approval step. */
+  nwc?: NwcPayer | null;
 }
 
 const MAX_BODY_CHARS = 100_000;
@@ -154,9 +158,12 @@ export class PaymentError extends Error {
   }
 }
 
-export type BuyStatus = "fulfilled" | "not_delivered" | "recovered_by_retry" | "blocked" | "rejected_by_seller" | "unconfirmed";
+export type BuyStatus = "fulfilled" | "not_delivered" | "recovered_by_retry" | "blocked" | "rejected_by_seller" | "unconfirmed" | "unknown";
 export type BlockedReason =
   | "lightning_invoice_invalid"
+  | "lightning_needs_nwc"
+  | "lightning_invoice_expiring"
+  | "lightning_wallet_refused"
   | "probe_not_delivered"
   | "missing_input"
   | "over_cap"
@@ -287,8 +294,10 @@ export class X402Requester {
     avoidFeePayers: Record<string, string> = {},
     policy?: { networkRank?: (r: Requirement) => number; networks?: string[]; asset?: string },
   ): SelectionContext {
-    const chains = this.deps.provider?.chains() ?? [];
+    // With NWC, the local server pays Lightning itself.
+    const chains = [...(this.deps.provider?.chains() ?? []), ...(this.deps.nwc ? [LNBTC] : [])];
     return {
+      lightningAuto: !!this.deps.nwc,
       networkRank: policy?.networkRank,
       avoidFeePayers,
       asset: policy?.asset,
@@ -675,6 +684,7 @@ export class X402Requester {
     if (prep.kind === "result") return prep.result;
     const { cfg, selected, probeOut, warnings } = prep;
     if (selected.scheme === NVM_SCHEME) return this.payNevermined(input, cfg, selected, probeOut, warnings);
+    if (chainInfo(selected.network)?.family === "lightning") return this.payLightningNwc(prep);
     let payment: ExactPayment;
     try {
       await this.deps.provider?.beforeSign?.({ url: input.url, network: selected.network, amount: selected.amount, payTo: selected.payTo });
@@ -789,6 +799,12 @@ export class X402Requester {
           probe: probeOut,
         }));
       }
+      // A Lightning seller, asked to pay in BTC, on a server with no way to pay Lightning (the local server without NWC).
+      const lightningOffered = evaluated.some((c) => chainInfo(c.requirement.network)?.family === "lightning");
+      const canPayLightning = this.deps.provider?.chains().includes(LNBTC) || !!this.deps.nwc;
+      if (lightningOffered && !canPayLightning && ctx.asset?.toUpperCase() === "BTC") {
+        return done(this.blocked(input, "lightning_needs_nwc", "Paying with Lightning needs NWC_CONNECTION_STRING (a Nostr Wallet Connect connection to your Lightning wallet). Payment was not made.", { probe: probeOut }));
+      }
       throw new PaymentError("None of the payment options offered by the endpoint can be paid by this wallet.", {
         accepts: evaluated.map((c) => ({ ...describeRequirement(c.requirement), reason: c.reason })),
       });
@@ -867,7 +883,77 @@ export class X402Requester {
   }
 
   /** Steps 7-10 for a signed exact-scheme payment: send it, then let the chain decide whether money moved. */
-  async payPrepared(prep: Prepared, payment: ExactPayment) {
+  /**
+   * Lightning on the local server: the invoice that passed every check in prepare() is paid through the user's NWC
+   * wallet, its preimage is checked against the payment hash, then the request is sent again with the proof (L402 or
+   * x402 lnbtc). The spend is reserved before paying, released only when the wallet says it did not pay.
+   */
+  private async payLightningNwc(prep: Prepared) {
+    const { input, cfg, selected, probeOut } = prep;
+    const nwc = this.deps.nwc;
+    if (!nwc) {
+      return this.blocked(input, "lightning_needs_nwc", "Paying with Lightning needs NWC_CONNECTION_STRING (a Nostr Wallet Connect connection to your Lightning wallet). Payment was not made.", { probe: probeOut });
+    }
+    const ln = prep.lightning;
+    if (!ln || !(BigInt(ln.amountMsat) > 0n)) {
+      return this.blocked(input, "lightning_invoice_invalid", "The seller's Lightning invoice has no amount. Payment was not made.", { probe: probeOut });
+    }
+    if (ln.expiresAt - Math.floor(Date.now() / 1000) < 60) {
+      return this.blocked(input, "lightning_invoice_expiring", "The seller's Lightning invoice expires within 60 seconds. Payment was not made; try again for a fresh invoice.", { probe: probeOut });
+    }
+    const protocol = selected.scheme === L402_SCHEME ? "l402" : "lnbtc";
+    const reserved = SpendGuard.charge(cfg, selected.priceMicros!, "SAT");
+    this.deps.guard.record(reserved, "SAT");
+    const lightningOut = (extra: Record<string, unknown> = {}) => ({ protocol, payment_hash: ln.paymentHash, ...extra });
+    let preimage: string | null = null;
+    let feesPaidMsat: bigint | undefined;
+    let unknownReason: string | null = null;
+    try {
+      const paid = await nwc.payInvoice(ln.invoice);
+      preimage = paid.preimage;
+      feesPaidMsat = paid.feesPaidMsat;
+    } catch (e) {
+      if (e instanceof NwcRefusedError) {
+        this.deps.guard.release(reserved, "SAT");
+        return this.blocked(input, "lightning_wallet_refused", `The Lightning wallet refused the payment (${e.code}): ${e.message}. Nothing was paid.`, {
+          probe: probeOut,
+          nwc_error: e.code,
+          lightning: lightningOut(),
+        });
+      }
+      // Timed out or the connection dropped: it may have been paid. Never paid again; the wallet is asked once.
+      unknownReason = `the wallet did not confirm the payment (${redact((e as Error).message ?? String(e))})`;
+      preimage = await nwc.lookupPaid(ln.paymentHash);
+    }
+    const unknown = (message: string, extra: Record<string, unknown> = {}) => ({
+      url: input.url,
+      status: "unknown" as BuyStatus,
+      paid: null,
+      message,
+      body: null,
+      tx: null,
+      settlement: "unknown",
+      probe: probeOut,
+      lightning: lightningOut(extra),
+      warnings: ["The payment is counted against the limits until it is known. Lightning payments cannot be refunded; the payment hash identifies it in your wallet."],
+    });
+    if (!preimage) {
+      return unknown(`Whether the Lightning invoice was paid is not known: ${unknownReason ?? "the wallet returned no preimage"}. It was not paid again and nothing was sent to the seller. Check payment_hash in your wallet.`);
+    }
+    if (!preimageMatches(preimage, ln.paymentHash)) {
+      return unknown("The wallet says it paid, but its preimage does not match the invoice's payment hash, so nothing was sent to the seller. Check payment_hash in your wallet.", { problem: "preimage_mismatch" });
+    }
+    const payment = lightningPaymentHeaders(prep, preimage, ln.paymentHash);
+    const result = await this.payPrepared(prep, payment, { reserved });
+    const feeSats = feesPaidMsat === undefined ? null : Number(feesPaidMsat) / 1000;
+    const out: Record<string, any> = { ...result, lightning: lightningOut({ fees_paid_sats: feeSats, ...(unknownReason ? { confirmed_by: "lookup_invoice" } : {}) }) };
+    if (feeSats !== null && parseUsdToMicros(String(feeSats)) > parseUsdToMicros(cfg.perCallMaxFeeSats)) {
+      out.warnings = [...(out.warnings ?? []), `The routing fee (${feeSats} sats) was above the fee allowance counted per payment (${cfg.perCallMaxFeeSats} sats).`];
+    }
+    return out;
+  }
+
+  async payPrepared(prep: Prepared, payment: ExactPayment, opts: { reserved?: bigint } = {}) {
     const { input, cfg, host, selected, probeOut, priceCheck } = prep;
     const warnings = [...prep.warnings];
     const started = Date.now();
@@ -882,8 +968,9 @@ export class X402Requester {
     }
     const currency = selected.currency ?? "USD";
     // Lightning counts the routing fee allowance too (the wallet's actual fee is not known here).
-    const reserved = SpendGuard.charge(cfg, selected.priceMicros!, currency);
-    this.deps.guard.record(reserved, currency);
+    // Already reserved when the payment was made before this call (Lightning over NWC).
+    const reserved = opts.reserved ?? SpendGuard.charge(cfg, selected.priceMicros!, currency);
+    if (opts.reserved === undefined) this.deps.guard.record(reserved, currency);
     await this.log({
       time: new Date().toISOString(),
       kind: "attempt",

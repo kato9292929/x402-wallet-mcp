@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { getResourceDetails, listBazaarResources } from "./bazaar.js";
 import { onchainUsdcBalance } from "./balance.js";
-import { CHAINS, normalizeNetwork } from "./chains.js";
+import { CHAINS, LNBTC, normalizeNetwork } from "./chains.js";
+import type { NwcPayer } from "./lightning/nwc.js";
 import { SpendLimitError } from "./limits.js";
 import type { WalletProvider } from "./providers/index.js";
 import { PaymentError, type X402Requester } from "./x402/request.js";
@@ -70,10 +71,27 @@ export interface ReadOnlyToolsContext {
   fetch?: typeof fetch;
   /** The tool that pays, named in descriptions. */
   payTool: string;
+  /** The user's Lightning wallet over NWC (local server only): listed by alias and balance in sats. */
+  nwc?: NwcPayer | null;
 }
 
 export function registerReadOnlyTools(register: RegisterTool, ctx: ReadOnlyToolsContext): void {
-  const { provider, requester, payTool } = ctx;
+  const { provider, requester, payTool, nwc } = ctx;
+  /** Whether to list the NWC Lightning wallet for this `chain` argument (all chains, or Lightning). */
+  const withLightning = (chain?: string) => !!nwc && (!chain || normalizeNetwork(chain) === LNBTC);
+  const lightningEntry = async (balance: boolean) => {
+    const entry: Record<string, unknown> = { chain: LNBTC, name: "Lightning (NWC)" };
+    try {
+      entry.alias = (await nwc!.ready()).alias;
+      if (balance) {
+        const msat = await nwc!.balanceMsat();
+        entry.balance_sats = msat === null ? null : Number(msat) / 1000;
+      }
+    } catch (err) {
+      entry.error = (err as Error).message;
+    }
+    return entry;
+  };
 
   const pickChains = (chain?: string): string[] => {
     if (!provider) throw new Error(NO_WALLET);
@@ -107,11 +125,13 @@ export function registerReadOnlyTools(register: RegisterTool, ctx: ReadOnlyTools
     },
     async ({ chain }) =>
       run(async () => {
+        const lightning = withLightning(chain) ? [await lightningEntry(false)] : [];
+        if ((!provider || (chain && normalizeNetwork(chain) === LNBTC)) && lightning.length) return { provider: provider?.id ?? "none", addresses: lightning };
         const chains = pickChains(chain);
         const addresses = await Promise.all(
           chains.map(async (c) => ({ chain: c, name: CHAINS[c]?.name, address: await provider!.address(c) })),
         );
-        return { provider: provider!.id, addresses };
+        return { provider: provider!.id, addresses: [...addresses, ...lightning] };
       }),
   );
 
@@ -132,6 +152,8 @@ export function registerReadOnlyTools(register: RegisterTool, ctx: ReadOnlyTools
     },
     async ({ chain, address }) =>
       run(async () => {
+        const lightning = !address && withLightning(chain) ? [await lightningEntry(true)] : [];
+        if ((!provider || (chain && normalizeNetwork(chain) === LNBTC)) && lightning.length) return { provider: provider?.id ?? "none", balances: lightning };
         const isEvm = address ? /^0x[0-9a-fA-F]{40}$/.test(address) : false;
         const chains = pickChains(chain).filter((c) => !address || (CHAINS[c]?.family === "evm") === isEvm);
         if (address && !chains.length) throw new Error(`No supported chain for address ${address} here.`);
@@ -154,7 +176,7 @@ export function registerReadOnlyTools(register: RegisterTool, ctx: ReadOnlyTools
             return entry;
           }),
         );
-        return { provider: provider!.id, balances };
+        return { provider: provider!.id, balances: [...balances, ...lightning] };
       }),
   );
 

@@ -25,6 +25,10 @@ Set WALLET_PROVIDER to one of: cdp | privy | crossmint | browser
   browser    BROWSER_SOLANA_ADDRESS (Phantom) and/or BROWSER_WALLET_ADDRESS (Rabby / MetaMask); every payment is approved in the browser
 
 Optional: NVM_API_KEY (Nevermined credits), SCHEME_PRIORITY (default "exact,nvm:erc4337").
+Optional: NWC_CONNECTION_STRING (nostr+walletconnect://…) pays Lightning sellers (L402, x402 lnbtc) from your
+  own Lightning wallet over Nostr Wallet Connect, with no approval step, within the sats limits. It works with any
+  WALLET_PROVIDER, including none. Create a connection just for this, with a small budget in the wallet.
+  claude mcp add agentpay402 -e WALLET_PROVIDER=none -e NWC_CONNECTION_STRING=... -- npx -y agentpay402-mcp
 Spending limits live in ~/.x402-wallet-mcp/config.json.
 
 Example (Claude Code):
