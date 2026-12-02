@@ -54,4 +54,10 @@ export function showUserForApproval(family, pay = {}) {
     ].join("\n");
 }
 export const SHOW_USER_INSTRUCTION = "Show the user show_user together with the approval link: translate it into the user's language and show it in full, without leaving anything out.";
-export const RESULT_NEXT_STEP = `Show the user the content of body. The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so if the user wants to keep it, show it here now.`;
+/**
+ * How the bought data is shown: first, as it came. Worded about showing the data only, never about other tools
+ * (Anthropic Software Directory Policy 2.E: no interfering with Claude calling other tools).
+ */
+export const SHOW_DATA_AS_IS = "Show the data the user paid for first, as it came: the content of body as a table (or a list), using the field names it has. " +
+    "Explanations or additions come after it, and only if the user asks for them.";
+export const RESULT_NEXT_STEP = `${SHOW_DATA_AS_IS} The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so if the user wants to keep it, show it here now.`;

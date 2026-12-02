@@ -201,6 +201,9 @@ describe("remote: approval flow (Base)", () => {
     const res = await getResult(r.request_id, deps);
     expect(res).toMatchObject({ status: "fulfilled", paid: true, body: JSON.stringify({ ok: true }) });
     expect(res.next_step).toMatch(/content of body.*30 minutes/);
+    // The data the user paid for is shown first, as it came; nothing about other tools (directory policy 2.E).
+    expect(res.next_step).toMatch(/^Show the data the user paid for first, as it came: the content of body as a table/);
+    expect(res.next_step).not.toMatch(/web|search|other tools/i);
 
     // The same request id is never paid again.
     await expect(signAndPay(r.request_id, t, "0x00", deps)).rejects.toThrow(/already been handled/);
