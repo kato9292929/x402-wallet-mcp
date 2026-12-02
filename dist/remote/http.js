@@ -211,7 +211,7 @@ export async function handleApproveAction(req, id, action) {
         if (action === "build")
             return json(await buildPayment(id, body.t ?? null, d, body.payer));
         if (action === "sign") {
-            return json(await signAndPay(id, body.t ?? null, String(body.signature ?? ""), d, typeof body.signedTx === "string" ? body.signedTx : undefined));
+            return json(await signAndPay(id, body.t ?? null, String(body.signature ?? ""), d, typeof body.signedTx === "string" ? body.signedTx : undefined, typeof body.setupTx === "string" ? body.setupTx : undefined));
         }
         if (action === "reject")
             return json(await rejectPayment(id, body.t ?? null, d));

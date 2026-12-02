@@ -1,3 +1,4 @@
+import { encodeFunctionData, hashTypedData, serializeErc6492Signature } from "viem";
 import { describe, expect, it, vi } from "vitest";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { BASE, BASE_SEPOLIA, SOLANA_DEVNET } from "../src/chains.js";
@@ -56,6 +57,8 @@ function setup(opts: { amount?: string; accepts?: unknown[]; seller?: () => Resp
       checkPayTo: async () => ({ exists: true }),
       walletCode: async () => "0x",
     },
+    // A plain wallet has no code: no RPC in tests.
+    chainReader: () => async () => "0x",
   };
   const params = parseParams(new URL(`${ORIGIN}/api/mcp?base=${owner.address}&network=testnet`));
   return { deps, params, sellerCalls };
@@ -211,6 +214,70 @@ describe("remote: approval flow (Base)", () => {
     const built = await buildPayment(r.request_id, t, deps);
     await expect(signAndPay(r.request_id, t, await signTyped(stranger, built.typedData as string), deps)).rejects.toThrow(/not the chosen wallet.s signature/);
     expect(sellerCalls.some((c) => new Headers(c.headers).has("payment-signature"))).toBe(false);
+  });
+
+  it("pays from a deployed smart wallet (ERC-1271): unwraps ERC-6492 and sends the inner signature", async () => {
+    const SMART = "0x00000000000000000000000000000000000cafe1";
+    const { deps, sellerCalls } = setup();
+    const inner = ("0x" + "ab".repeat(80)) as `0x${string}`;
+    const wrapped = serializeErc6492Signature({ address: "0x0000000000000000000000000000000000fac701", data: "0xdeadbeef", signature: inner });
+    const calls: { method: string; params: unknown[] }[] = [];
+    deps.chainReader = () => async (method, params) => {
+      calls.push({ method, params });
+      if (method === "eth_getCode") return "0x6080";
+      return "0x1626ba7e" + "0".repeat(56);
+    };
+    const params = parseParams(new URL(`${ORIGIN}/api/mcp?base=${SMART}&network=testnet`));
+    const r = await requestPayment(params, { url: URL_ }, ORIGIN, deps);
+    const t = tokenOf(r.approve_url);
+    const built = await buildPayment(r.request_id, t, deps);
+    const out: any = await signAndPay(r.request_id, t, wrapped, deps);
+    expect(out.status).toBe("fulfilled");
+    // isValidSignature(hash, inner) was asked of the wallet itself.
+    const call = calls.find((c) => c.method === "eth_call")!.params[0] as { to: string; data: string };
+    expect(call.to.toLowerCase()).toBe(SMART.toLowerCase());
+    const td = JSON.parse(built.typedData as string);
+    delete td.types.EIP712Domain;
+    expect(call.data).toBe(encodeFunctionData({ abi: [{ name: "isValidSignature", type: "function", stateMutability: "view", inputs: [{ name: "hash", type: "bytes32" }, { name: "signature", type: "bytes" }], outputs: [{ name: "", type: "bytes4" }] }], functionName: "isValidSignature", args: [hashTypedData(td), inner] }));
+    const paid = sellerCalls.find((c) => new Headers(c.headers).has("payment-signature"))!;
+    const payload = JSON.parse(Buffer.from(new Headers(paid.headers).get("payment-signature")!, "base64").toString());
+    expect(payload.payload.signature).toBe(inner);
+  });
+
+  it("refuses a smart wallet that is not deployed yet, or whose isValidSignature says no, and pays nothing", async () => {
+    const SMART = "0x00000000000000000000000000000000000cafe2";
+    for (const [code, ret, msg] of [["0x", "0x", /not deployed on chain yet/], ["0x6080", "0xffffffff" + "0".repeat(56), /did not accept this signature/]] as const) {
+      const { deps, sellerCalls } = setup();
+      deps.chainReader = () => async (method) => (method === "eth_getCode" ? code : ret);
+      const params = parseParams(new URL(`${ORIGIN}/api/mcp?base=${SMART}&network=testnet`));
+      const r = await requestPayment(params, { url: URL_ }, ORIGIN, deps);
+      const t = tokenOf(r.approve_url);
+      await buildPayment(r.request_id, t, deps);
+      await expect(signAndPay(r.request_id, t, "0x" + "cd".repeat(120), deps)).rejects.toThrow(msg);
+      expect(sellerCalls.some((c) => new Headers(c.headers).has("payment-signature"))).toBe(false);
+    }
+  });
+
+  it("offers Crossmint (email / passkey) on Base Sepolia only, when its staging key is set", async () => {
+    const { approvalPage } = await import("../src/remote/page.js");
+    const before = process.env.CROSSMINT_CLIENT_API_KEY_STAGING;
+    try {
+      delete process.env.CROSSMINT_CLIENT_API_KEY_STAGING;
+      const off: any = await requestPayment(setup().params, { url: URL_ }, ORIGIN, setup().deps);
+      expect(off.show_user).not.toMatch(/Crossmint/);
+      process.env.CROSSMINT_CLIENT_API_KEY_STAGING = "ck_staging_test";
+      const { deps, params } = setup();
+      const on: any = await requestPayment(params, { url: URL_ }, ORIGIN, deps);
+      expect(on.payment.sign_with).toMatch(/Crossmint/);
+      expect(on.show_user).toMatch(/Sign with Crossmint/);
+      expect(on.show_user).toMatch(/Base Sepolia only/);
+      const rec: any = { id: "a".repeat(32), token: "t", network: BASE_SEPOLIA, payer: "", input: { url: URL_ }, price: "0.005 USDC", payTo: "0x000000000000000000000000000000000000dEaD", expiresAt: Date.now() + 1000 };
+      expect(approvalPage(rec, ORIGIN)).toContain('"crossmint":{"apiKey":"ck_staging_test","chain":"base-sepolia"');
+      expect(approvalPage({ ...rec, network: BASE }, ORIGIN)).toContain('"crossmint":null');
+    } finally {
+      if (before === undefined) delete process.env.CROSSMINT_CLIENT_API_KEY_STAGING;
+      else process.env.CROSSMINT_CLIENT_API_KEY_STAGING = before;
+    }
   });
 
   it("needs the link's token", async () => {

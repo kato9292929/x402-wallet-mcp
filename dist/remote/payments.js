@@ -4,7 +4,7 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { ExactSvmScheme } from "@x402/svm/exact/client";
 import { address as solAddress, getAddressEncoder, getProgramDerivedAddress, getBase58Encoder, getCompiledTransactionMessageDecoder, getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, } from "@solana/kit";
 import { getAddress, getTypesForEIP712Domain, recoverTypedDataAddress, serializeTypedData } from "viem";
-import { CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText } from "../chains.js";
+import { BASE_SEPOLIA, CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText } from "../chains.js";
 import { preimageMatches } from "../x402/lnbtc.js";
 import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords } from "../buy.js";
@@ -16,6 +16,7 @@ import { activeFeePayerRefusals, activeRefusals, FEE_PAYER_REFUSAL_TTL_MS, NET_R
 import { offerChangedDetail } from "../x402/explain.js";
 import { RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, SHOW_USER_INSTRUCTION, showUserForApproval } from "../notice.js";
 import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
+import { chainReader, checkSmartWalletSignature } from "./smart-signature.js";
 import { PaymentError, X402Requester } from "../x402/request.js";
 import { configFor } from "./params.js";
 import { MAX_PENDING_TOTAL, pendingBuckets } from "./limits.js";
@@ -215,7 +216,9 @@ export async function requestPayment(params, input, origin, deps) {
     const approveUrl = `${origin}/approve/${rec.id}?t=${rec.token}`;
     const solana = CHAINS[sel.network]?.family === "solana";
     const lightning = CHAINS[sel.network]?.family === "lightning";
-    const signWith = lightning ? "a Lightning wallet app (e.g. Wallet of Satoshi, Phoenix)" : solana ? "Phantom" : "Rabby / MetaMask";
+    // Crossmint (email / passkey) is offered on the page on Base Sepolia only, while it is being tested in staging.
+    const crossmint = sel.network === BASE_SEPOLIA && !!process.env.CROSSMINT_CLIENT_API_KEY_STAGING?.trim();
+    const signWith = lightning ? "a Lightning wallet app (e.g. Wallet of Satoshi, Phoenix)" : solana ? "Phantom" : crossmint ? "Rabby / MetaMask, or Crossmint (email / passkey)" : "Rabby / MetaMask";
     return JSON.parse(toJson({
         url: input.url,
         status: "awaiting_approval",
@@ -247,6 +250,7 @@ export async function requestPayment(params, input, origin, deps) {
             chain: CHAINS[sel.network]?.name,
             jpy: sel.currency === "JPY",
             permit2: sel.assetInfo.transfer === "permit2",
+            crossmint,
         }),
         next_step: `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is ${price} on ${CHAINS[sel.network]?.name}, signed in ${signWith}. ` +
             (lightning
@@ -905,7 +909,7 @@ export function evmPaymentRecord(typedDataJson, payment) {
         authorization: p.authorization ?? null,
     };
 }
-async function attachSignature(b, payer, signature, signedTx, want) {
+async function attachSignature(b, payer, signature, signedTx, want, reader = chainReader) {
     if (b.family === "lightning") {
         // Lightning: the wallet already paid; the preimage proves it. Checked against the invoice's payment hash before
         // anything is sent, then sent with exactly the accepted terms (the original invoice) and the same URL.
@@ -967,19 +971,35 @@ async function attachSignature(b, payer, signature, signedTx, want) {
         payload.payload.transaction = getBase64Decoder().decode(getTransactionEncoder().encode({ ...tx, signatures: signers }));
     }
     else {
-        if (!/^0x[0-9a-fA-F]{130}$/.test(signature))
+        if (!/^0x[0-9a-fA-F]+$/.test(signature) || signature.length < 132)
             throw new FlowError("Could not read the wallet's signature. Nothing was paid.");
-        signature = normalizeEvmSignature(signature);
         const td = fromJson(b.typedData);
-        const recovered = await recoverTypedDataAddress({ ...td, signature: signature });
-        if (getAddress(recovered) !== getAddress(payer)) {
-            throw new FlowError("This is not the chosen wallet's signature. Nothing was paid.");
+        // A plain wallet (EOA): a 65-byte signature that recovers to the payer.
+        let eoa = false;
+        if (signature.length === 132) {
+            const normalized = normalizeEvmSignature(signature);
+            const recovered = await recoverTypedDataAddress({ ...td, signature: normalized }).catch(() => null);
+            if (recovered && getAddress(recovered) === getAddress(payer)) {
+                signature = normalized;
+                eoa = true;
+            }
+        }
+        if (!eoa) {
+            // A smart-contract wallet (e.g. Crossmint): its own isValidSignature (ERC-1271) must accept the signature, as
+            // USDC does on chain. An ERC-6492 wrapper is removed: the wallet is already deployed.
+            const network = fromJson(b.prep).selected.network;
+            const check = await checkSmartWalletSignature(getAddress(payer), td, signature, reader(network));
+            if (!check.ok) {
+                // A 65-byte signature from a plain wallet (no code) that is not the payer's: the wrong account signed.
+                throw new FlowError(check.reason !== "rpc_unavailable" && signature.length === 132 ? "This is not the chosen wallet's signature. Nothing was paid." : check.message);
+            }
+            signature = check.signature;
         }
         payload.payload.signature = signature;
     }
     return { headers: new x402HTTPClient(new x402Client()).encodePaymentSignatureHeader(payload), payload };
 }
-export async function signAndPay(id, token, signature, deps, signedTx) {
+export async function signAndPay(id, token, signature, deps, signedTx, setupTx) {
     const signedAt = Date.now();
     const rec = await pendingFor(id, token, deps);
     let b = await deps.store.get(K.build(id));
@@ -998,7 +1018,7 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
     const want = b.family === "solana"
         ? { payer: rec.payer, feePayer: String(extra.feePayer ?? ""), payTo: rec.payTo, asset: rec.asset, amount: rec.amount, memo: extra.memo }
         : undefined;
-    const payment = await attachSignature(b, rec.payer, signature, signedTx, want);
+    const payment = await attachSignature(b, rec.payer, signature, signedTx, want, deps.chainReader);
     // At most once per request id, from here on.
     if (!(await deps.store.setIfAbsent(K.lock(id), Date.now(), LOCK_TTL_S)))
         throw new FlowError("This payment is being processed.", 409);
@@ -1039,6 +1059,10 @@ export async function signAndPay(id, token, signature, deps, signedTx) {
     const iso = (t) => (t ? new Date(t).toISOString() : null);
     // When each step happened, to tell where a slow payment spent its time.
     result.timing = { built_at: iso(b.builtAt), signed_at: iso(signedAt), sent_at: iso(sentAt), result_at: iso(Date.now()) };
+    // A smart wallet (Crossmint) put on chain on the page just before this payment: its setup transaction.
+    if (setupTx && /^0x[0-9a-fA-F]{64}$/.test(setupTx)) {
+        result.wallet_setup = { tx: setupTx, explorer: CHAINS[prep.selected.network]?.explorerTx(setupTx) ?? null, note: "The wallet was deployed on chain just before this payment (one time)." };
+    }
     if (want) {
         const builtMsg = new Uint8Array(getBase64Encoder().encode(b.messageBytes));
         result.signed_transaction_shape = describeSolanaMessage(signedMessageOf(payment), want.feePayer);

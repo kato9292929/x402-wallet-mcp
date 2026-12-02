@@ -9,3 +9,4 @@ desktop.ini
 .next/
 next-env.d.ts
 *.tsbuildinfo
+public/crossmint/
