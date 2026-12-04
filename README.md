@@ -217,6 +217,7 @@ With `NWC_CONNECTION_STRING` set, the plugin pays Lightning sellers (L402, and x
   - **The preimage does not match:** `unknown`; nothing is sent to the seller.
 - Treat the connection string as a password. It is never logged, returned or written to `~/.x402-wallet-mcp/`; neither are preimages.
 - Create a connection **just for this**, with a small **budget** in your wallet. Your wallet's budget is a second limit on top of AgentPay402's.
+- Use a wallet where **you hold the keys**: NWC only connects to a wallet, it does not change who holds its keys, so a custodial wallet behind NWC is still custodial. For example [ZEUS](https://docs.zeusln.com/nostr-wallet-connect/) runs a Lightning node on your phone and serves NWC from it (Menu → Tools → Nostr Wallet Connect service → +; allow Pay invoice, Lookup invoice, Get info and Get balance, set a budget and an expiry). It answers only while the app is running: on Android turn on Persistent Mode, on iOS keep ZEUS in the background. [Alby Hub](https://albyhub.com) is a self-custodial node that also serves NWC.
 
 Claude Code:
 
