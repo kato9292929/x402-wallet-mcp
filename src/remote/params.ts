@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { address as solAddress } from "@solana/kit";
 import { getAddress, isAddress } from "viem";
 import { parseUsdToMicros, type NetworkMode } from "../chains.js";
@@ -25,6 +26,18 @@ export interface RemoteParams {
   dailyMaxSats?: string;
   /** Kept for links made while Lightning was paused (`?lightning=test`); it no longer changes anything. */
   lightning?: boolean;
+  /**
+   * The connection URL carried the owner's secret (`?owner=…`, equal to AGENTPAY_OWNER_LIGHTNING): Lightning payments
+   * made through it are the owner's (kept for Seller Probe). Only this flag is kept, never the secret.
+   */
+  ownerLightning?: boolean;
+}
+
+/** Whether `given` is the owner's Lightning secret (constant time; no configured secret: never). */
+export function isOwnerSecret(given: string | null | undefined, secret: string | undefined = process.env.AGENTPAY_OWNER_LIGHTNING): boolean {
+  if (!given || !secret || secret.length < 32) return false;
+  const h = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(h(given.trim()), h(secret));
 }
 
 export class ParamError extends Error {}
@@ -53,6 +66,7 @@ export function parseParams(url: URL): RemoteParams {
     perCallMaxFeeSats: lowerOnly(q.get("max_fee_sats"), DEFAULT_CONFIG.perCallMaxFeeSats, "max_fee_sats"),
     dailyMaxSats: lowerOnly(q.get("daily_sats"), DEFAULT_CONFIG.perSessionMaxSats, "daily_sats"),
     ...(q.get("lightning") === "test" ? { lightning: true } : {}),
+    ...(isOwnerSecret(q.get("owner")) ? { ownerLightning: true } : {}),
   };
   const network = q.get("network")?.trim();
   if (network) {
