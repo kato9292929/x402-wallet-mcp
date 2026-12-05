@@ -39,6 +39,7 @@ import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
 import { PaymentError, X402Requester, type ExactPayment, type HttpRequestInput, type Prepared } from "../x402/request.js";
 import { configFor, type RemoteParams } from "./params.js";
 import type { Store } from "./store.js";
+import { keepOwnerRecord } from "./owner-records.js";
 import { MAX_PENDING_TOTAL, pendingBuckets, type Client } from "./limits.js";
 import { AddressWallet } from "./wallet.js";
 
@@ -545,6 +546,8 @@ export async function pageRecord(id: string, token: string | null, deps: FlowDep
 }
 
 async function finishWith(rec: PendingRecord, result: Record<string, unknown>, deps: FlowDeps) {
+  // The owner's own payments are kept for Seller Probe (7 days, no values, no payer address); never throws.
+  await keepOwnerRecord(rec, result, deps.store, deps.fetch);
   // An outcome not confirmed on chain is kept for longer and checked again (the sent record stays for that).
   const unconfirmed = result.settlement === "unknown" && result.paid === null;
   await deps.store.set(K.result(rec.id), result, unconfirmed ? SENT_TTL_S : RESULT_TTL_S);
