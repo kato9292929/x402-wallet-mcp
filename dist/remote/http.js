@@ -9,14 +9,12 @@ import { clientOf, isInitialize, newSessionId, legacyStatKey, rateLimitedResult,
 import { ParamError, parseParams } from "./params.js";
 import { FlowError, buildPayment, buyData, getResult, pageRecord, rejectPayment, requesterFor, requestPayment, signAndPay, submitPreimage, } from "./payments.js";
 import { getStore } from "./store.js";
-import { authorized, listOwnerRecords } from "./owner-records.js";
 import { AddressWallet } from "./wallet.js";
 /**
  * Web-standard handlers for the remote server, mounted by the Next.js route files in app/:
  *   /api/mcp                       MCP (Streamable HTTP)
  *   /approve/<id>?t=<token>        approval page
  *   /api/approve/<id>/<action>     build | sign | reject (called by the page)
- *   /api/owner-records             the owner's own payments for Seller Probe (bearer token only)
  */
 async function deps() {
     return { store: await getStore() };
@@ -257,14 +255,4 @@ export async function handleSessionStats() {
         });
     }
     return json({ days: out });
-}
-/**
- * GET /api/owner-records: the owner's own payments of the last 7 days, for Seller Probe. Read-only, and
- * only with the bearer token in AGENTPAY_RECORDS_TOKEN (without that variable, nobody can read it).
- */
-export async function handleOwnerRecords(req) {
-    if (!authorized(req.headers.get("authorization")))
-        return json({ error: "unauthorized" }, 401);
-    const d = await deps();
-    return json({ generated_at: new Date().toISOString(), records: await listOwnerRecords(d.store) });
 }
