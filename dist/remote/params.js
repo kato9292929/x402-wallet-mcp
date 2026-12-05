@@ -1,7 +1,15 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { address as solAddress } from "@solana/kit";
 import { getAddress, isAddress } from "viem";
 import { parseUsdToMicros } from "../chains.js";
 import { DEFAULT_CONFIG } from "../config.js";
+/** Whether `given` is the owner's Lightning secret (constant time; no configured secret: never). */
+export function isOwnerSecret(given, secret = process.env.AGENTPAY_OWNER_LIGHTNING) {
+    if (!given || !secret || secret.length < 32)
+        return false;
+    const h = (s) => createHash("sha256").update(s).digest();
+    return timingSafeEqual(h(given.trim()), h(secret));
+}
 export class ParamError extends Error {
 }
 function lowerOnly(v, def, name) {
@@ -30,6 +38,7 @@ export function parseParams(url) {
         perCallMaxFeeSats: lowerOnly(q.get("max_fee_sats"), DEFAULT_CONFIG.perCallMaxFeeSats, "max_fee_sats"),
         dailyMaxSats: lowerOnly(q.get("daily_sats"), DEFAULT_CONFIG.perSessionMaxSats, "daily_sats"),
         ...(q.get("lightning") === "test" ? { lightning: true } : {}),
+        ...(isOwnerSecret(q.get("owner")) ? { ownerLightning: true } : {}),
     };
     const network = q.get("network")?.trim();
     if (network) {
