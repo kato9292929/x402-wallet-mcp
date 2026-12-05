@@ -19,7 +19,7 @@
  * GitHub Actions secret). Without that variable the endpoint answers nothing.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { CHAINS, atomicToMicros, formatMicros, knownUsdAsset, networkName } from "../chains.js";
+import { networkName } from "../chains.js";
 export const OWNER_RECORD_TTL_S = 7 * 24 * 3600;
 const SHAPES_TTL_S = 30 * 24 * 3600;
 const INDEX_KEY = "ap:oi";
@@ -169,31 +169,9 @@ export function checkShape(url, shape, defs, unreadable) {
     }
     return { checked: true, required_ok, types_ok, content_type_ok, problems: problems.slice(0, 5), shapes_commit: defs.commit, reason: null };
 }
-const isLightning = (network) => CHAINS[network]?.family === "lightning";
-/** The owner's: an address payment from one of their wallets, or a Lightning payment through their connection. */
-export function isOwnerRecord(rec) {
-    return isLightning(rec.network) ? rec.params?.ownerLightning === true : isOwnerPayer(rec.payer);
-}
-/** The USD price the 402 showed next to the Lightning one (an accept in a USD asset), or null. */
-export function usdOffered(raw) {
-    const accepts = raw?.accepts;
-    if (!Array.isArray(accepts))
-        return null;
-    for (const a of accepts) {
-        const network = typeof a.network === "string" ? a.network : "";
-        const asset = typeof a.asset === "string" ? a.asset : "";
-        const amount = typeof a.amount === "string" ? a.amount : typeof a.maxAmountRequired === "string" ? a.maxAmountRequired : "";
-        const known = network && asset ? knownUsdAsset(network, asset) : undefined;
-        if (known && /^\d+$/.test(amount))
-            return formatMicros(atomicToMicros(BigInt(amount), known.decimals));
-    }
-    return null;
-}
 /** The record kept for one of the owner's payments (pure). */
-export function ownerRecord(rec, result, defs, unreadable, now = Date.now(), extra = {}) {
+export function ownerRecord(rec, result, defs, unreadable, now = Date.now()) {
     const url = urlToPath(rec.input.url);
-    const lightning = isLightning(rec.network);
-    const ln = result.lightning;
     const delivered = typeof result.http_status === "number" && result.http_status >= 200 && result.http_status < 300 && "body" in result;
     const shape = delivered ? shapeOf(result.body, result.content_type, { truncated: result.truncated, encoding: result.encoding }) : null;
     const txv = result.tx;
@@ -210,19 +188,10 @@ export function ownerRecord(rec, result, defs, unreadable, now = Date.now(), ext
                 return "";
             }
         })(),
-        network: lightning ? "lightning" : (networkName(rec.network) ?? rec.network),
+        network: networkName(rec.network) ?? rec.network,
         amount: rec.amount ?? null,
         price: rec.price ?? (rec.priceUsd ? `${rec.priceUsd} USD` : null),
-        tx: lightning ? null : typeof txv?.tx === "string" ? txv.tx : null,
-        ...(lightning
-            ? {
-                payment_hash: typeof ln?.payment_hash === "string" ? ln.payment_hash : null,
-                amount_sats: /^\d+$/.test(rec.amount ?? "") ? String(BigInt(rec.amount) / 1000n) : null,
-                usd_offered: extra.usdOffered ?? null,
-                // A Lightning payment is sent to the seller only after its preimage matched the payment hash.
-                preimage_matches: ln ? true : null,
-            }
-            : {}),
+        tx: typeof txv?.tx === "string" ? txv.tx : null,
         status: String(result.status ?? "unknown"),
         stopped_at: why ? why.slice(0, 200) : null,
         paid: typeof result.paid === "boolean" ? result.paid : null,
@@ -237,13 +206,13 @@ export function ownerRecord(rec, result, defs, unreadable, now = Date.now(), ext
     };
 }
 /** Keeps the record when the payer is the owner. Never throws: a failure here must not touch the payment. */
-export async function keepOwnerRecord(rec, result, store, fetchImpl, extra = {}) {
+export async function keepOwnerRecord(rec, result, store, fetchImpl) {
     try {
-        if (!isOwnerRecord(rec))
+        if (!isOwnerPayer(rec.payer))
             return null;
         const delivered = typeof result.http_status === "number" && result.http_status >= 200 && result.http_status < 300;
         const { defs, reason } = delivered ? await loadShapes(store, fetchImpl) : { defs: null, reason: null };
-        const r = ownerRecord(rec, result, defs, reason, Date.now(), extra);
+        const r = ownerRecord(rec, result, defs, reason);
         await store.set(recordKey(r.request_id_sha256), r, OWNER_RECORD_TTL_S);
         const cutoff = Date.now() - OWNER_RECORD_TTL_S * 1000;
         const idx = ((await store.get(INDEX_KEY)) ?? []).filter((e) => e.t > cutoff && e.k !== r.request_id_sha256);
