@@ -178,6 +178,7 @@ export function ownerRecord(rec, result, defs, unreadable, now = Date.now()) {
     const why = [result.blocked_reason, result.refusal_reason].find((x) => typeof x === "string" && x);
     return {
         request_id_sha256: sha256(rec.id),
+        method: (rec.input.method ?? "GET").toUpperCase(),
         url,
         seller: (() => {
             try {

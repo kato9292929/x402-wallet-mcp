@@ -201,6 +201,7 @@ export function checkShape(url: string, shape: Shape, defs: ShapeDefs | null, un
 
 export type OwnerRecord = {
   request_id_sha256: string;
+  method: string;
   url: string;
   seller: string;
   network: string;
@@ -220,7 +221,7 @@ export type OwnerRecord = {
   finished_at: string;
 };
 
-type Rec = { id: string; payer: string; network: string; amount: string; price?: string; priceUsd?: string; createdAt: number; input: { url: string } };
+type Rec = { id: string; payer: string; network: string; amount: string; price?: string; priceUsd?: string; createdAt: number; input: { url: string; method?: string } };
 
 /** The record kept for one of the owner's payments (pure). */
 export function ownerRecord(rec: Rec, result: Record<string, any>, defs: ShapeDefs | null, unreadable: string | null, now = Date.now()): OwnerRecord {
@@ -231,6 +232,7 @@ export function ownerRecord(rec: Rec, result: Record<string, any>, defs: ShapeDe
   const why = [result.blocked_reason, result.refusal_reason].find((x) => typeof x === "string" && x) as string | undefined;
   return {
     request_id_sha256: sha256(rec.id),
+    method: (rec.input.method ?? "GET").toUpperCase(),
     url,
     seller: (() => {
       try {
