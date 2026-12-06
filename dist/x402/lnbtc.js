@@ -297,8 +297,8 @@ export function checkL402Requirement(r, opts = {}) {
     const x = r.extra ?? {};
     if (r.network !== LNBTC_MAINNET && !(opts.allowTestnet && r.network === LNBTC_TESTNET))
         fail("unsupported_network", `network ${r.network} is not Lightning mainnet`);
-    if (typeof x.macaroon !== "string" || !/^[A-Za-z0-9+/=_-]+(,[A-Za-z0-9+/=_-]+)*$/.test(x.macaroon))
-        fail("invalid_l402_macaroon", "the L402 macaroon is missing or is not base64");
+    if (typeof x.macaroon !== "string" || !/^[A-Za-z0-9+/=_.-]+(,[A-Za-z0-9+/=_.-]+)*$/.test(x.macaroon))
+        fail("invalid_l402_macaroon", "the L402 macaroon is missing or is not base64 (with dots for a signed token)");
     if (x.invoiceCount !== undefined && x.invoiceCount !== 1)
         fail("invalid_l402_invoice_count", `the 402 offers ${String(x.invoiceCount)} different invoices, not one`);
     if (typeof x.invoice !== "string" || !x.invoice)

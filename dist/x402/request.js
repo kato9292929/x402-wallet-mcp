@@ -278,22 +278,30 @@ export class X402Requester {
     }
     /** Fetches the URL without paying and returns the parsed 402 (if any). */
     async probe(input) {
-        // Some sellers (BitTuitive) return the L402 challenge only to a client that says it speaks L402
-        // (`Authorization: L402`, per their docs); a plain request gets their x402 (USDC) 402. Sent only when the
-        // user asked to pay with Lightning, and never over an Authorization header the request already has.
-        const extra = wantsLightning(input) && !Object.keys(input.headers ?? {}).some((h) => h.toLowerCase() === "authorization") ? { authorization: "L402" } : {};
-        const res = await this.fetchImpl(input.url, buildInit(input, extra));
-        if (res.status !== 402)
-            return { status: res.status, mpp: false, response: res };
-        const bodyText = await res.text();
-        const getHeader = (n) => res.headers.get(n);
-        return {
-            status: 402,
-            paymentRequired: parsePaymentRequired(getHeader, bodyText),
-            mpp: isMppChallenge(getHeader),
-            response: res,
-            bodyText,
+        const once = async (extra = {}) => {
+            const res = await this.fetchImpl(input.url, buildInit(input, extra));
+            if (res.status !== 402)
+                return { status: res.status, mpp: false, response: res };
+            const bodyText = await res.text();
+            const getHeader = (n) => res.headers.get(n);
+            return { status: 402, paymentRequired: parsePaymentRequired(getHeader, bodyText), mpp: isMppChallenge(getHeader), response: res, bodyText };
         };
+        const first = await once();
+        // Some sellers (BitTuitive) return the L402 challenge only to a client that says it speaks L402
+        // (`Authorization: L402`, per their docs); a plain request gets their x402 (USDC) 402. Others answer a bare
+        // `Authorization: L402` with 401, as the L402 specification asks, so it is sent only on a second request: when the
+        // user asked to pay with Lightning, the first 402 offered no Lightning option, and the request has no
+        // Authorization header of its own.
+        const hasLightning = (p) => !!p?.accepts.some((a) => chainInfo(a.network)?.family === "lightning");
+        if (first.status === 402 &&
+            wantsLightning(input) &&
+            !hasLightning(first.paymentRequired) &&
+            !Object.keys(input.headers ?? {}).some((h) => h.toLowerCase() === "authorization")) {
+            const second = await once({ authorization: "L402" });
+            if (second.status === 402 && hasLightning(second.paymentRequired))
+                return second;
+        }
+        return first;
     }
     // ------------------------------------------------------------------ shared checks (steps 2, 4, 5, 6)
     async probeLookup(cfg, url) {
