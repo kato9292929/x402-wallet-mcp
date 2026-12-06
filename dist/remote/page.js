@@ -63,6 +63,10 @@ ${APPROVAL_FONTS}
 <style>${APPROVAL_CSS}
 #approve{flex:2}
 .btnlink{flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
+/* Every button the user presses to go ahead looks like Sign: the rainbow edge and text. */
+#lnopen,#lnsend,#cmstart,#cmsend,#cmverify,#cmotpok{font-weight:600;letter-spacing:.01em;color:var(--ink);border:1.5px solid transparent;
+background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
+#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
 </style></head><body>
@@ -87,11 +91,11 @@ ${family === "lightning"
 <div id="ln" hidden>
 <p class="lead" id="lnfee"></p>
 
-<div class="btns" style="margin-top:6px"><a id="lnopen" class="btnlink"><span>Pay in a wallet app on this device</span></a></div>
+<div class="btns" style="margin-top:6px"><a id="lnopen" class="btnlink"><span>1. Pay in a wallet app on this device</span></a></div>
 <p class="lead" style="margin-top:14px">After paying in a wallet app, copy the payment's preimage there (Wallet of Satoshi: open the payment, then Advanced) and paste it here:</p>
 <textarea id="lninvoice" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
 <input id="lnpreimage" placeholder="preimage (64 hex characters)" autocomplete="off" style="width:100%;margin-top:8px;font:13px ui-monospace,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
-<div class="btns"><button id="lnsend"><span>Send preimage</span></button></div>
+<div class="btns"><button id="lnsend"><span>2. Send preimage</span></button></div>
 </div>
 <div class="btns"><button id="reject">Reject</button><button id="approve"><span>Sign</span></button></div>
 <div id="cm" hidden style="margin-top:12px">
