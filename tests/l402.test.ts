@@ -192,7 +192,8 @@ describe("getting the L402 challenge (BitTuitive-style: only to a client that sa
     const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
     expect(r.status).toBe("awaiting_approval");
     expect(r.payment).toMatchObject({ network: LNBTC, price: "5 sats" });
-    expect(seen[0]).toBe("L402");
+    // First a plain request (USDC only), then once more with Authorization: L402.
+    expect(seen.slice(0, 2)).toEqual([null, "L402"]);
     // The fixed text for the user, in both languages, with the link in step 1.
     expect(r.show_user).toMatch(/^Approval link for 5 sats on Lightning\. Nothing has been paid yet\./);
     expect(r.show_user_ja).toMatch(/^5 sats（Lightning）を払う承認リンクです。/);
@@ -206,6 +207,32 @@ describe("getting the L402 challenge (BitTuitive-style: only to a client that sa
     const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, xinv.d);
     expect(r.status).toBe("awaiting_approval");
     expect(r.payment.price).toBe("5 sats");
+  });
+
+  it("a seller that answers a bare Authorization: L402 with 401 (as the spec asks) is asked plainly first", async () => {
+    const seen: (string | null)[] = [];
+    const d: FlowDeps = {
+      store: memoryStore(),
+      client: { conn: "s:test", bySession: true, ip: "ip:x", anthropic: true },
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
+        const auth = new Headers(init?.headers).get("authorization");
+        seen.push(auth);
+        if (auth) return new Response("bad credential", { status: 401 });
+        return l402Response();
+      }) as typeof fetch,
+      requesterOverrides: { probe: async () => ({ status: "unscored", host: "l402.test" }) as any, bazaarPrice: async () => null },
+    };
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    expect(r.status).toBe("awaiting_approval");
+    expect(seen.every((a) => a === null)).toBe(true);
+  });
+
+  it("accepts a macaroon written as a signed token with dots (base64url.signature)", async () => {
+    const dotted = "eyJwYXltZW50X2hhc2giOiJhYiJ9.WjDILVTSuNcdNsyrvuj2O6ylGTtDzFNW4emm2kUEeuw";
+    const r = l402Response();
+    const a = parsePaymentRequired((n) => (n === "www-authenticate" ? `L402 macaroon="${dotted}", invoice="${invoice()}"` : r.headers.get(n)), "{}")!.accepts[0];
+    expect(() => checkL402Requirement(a)).not.toThrow();
   });
 
   it("does not send Authorization: L402 unless the user pays with Lightning (USDC is unchanged)", async () => {
