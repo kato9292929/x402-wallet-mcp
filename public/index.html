@@ -133,6 +133,15 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 .paid{font-size:13px;font-weight:500;color:#6ee7a8;border:1px solid rgba(110,231,168,.35);background:rgba(110,231,168,.08);border-radius:999px;padding:3px 12px;white-space:nowrap}
 .paid:hover{background:rgba(110,231,168,.16)}
 .api-price{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.paid-ln{grid-column:1/-1;border-left:0!important;border-top:1px solid var(--line)}
+.paid-ln ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.paid-ln .api{border-top:1px solid var(--line)}
+.paid-ln .api:nth-child(-n+2){border-top:0}
+.paid-ln .api:nth-child(even){border-left:1px solid var(--line)}
+.api-url{overflow-wrap:anywhere;max-width:100%}
+.api-hash{align-self:flex-start;max-width:100%;margin-top:2px;font:inherit;font-size:12.5px;color:var(--dim);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.api-hash code{color:var(--muted)}
+.api-hash.done code::after{content:" copied";color:#6ee7a8}
 .foot{max-width:1120px;margin:clamp(72px,10vw,128px) auto 0;padding:24px 0 40px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--dim)}
 .foot nav{display:flex;gap:20px}
 .foot a{color:var(--muted)} .foot a:hover{color:var(--ink)}
@@ -145,6 +154,9 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 @media (max-width:640px){
   .steps,.grid,.tools,.paid-grid{grid-template-columns:minmax(0,1fr)}
   .paid-col+.paid-col{border-left:0;border-top:1px solid var(--line)}
+  .paid-ln ul{grid-template-columns:minmax(0,1fr)}
+  .paid-ln .api:nth-child(2){border-top:1px solid var(--line)}
+  .paid-ln .api:nth-child(even){border-left:0}
   .api{padding:16px}
   .steps .card:first-child{display:block}
   .install{margin-top:18px}
@@ -255,7 +267,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
   <section class="block" id="paid" aria-labelledby="paid-title">
     <p class="kicker reveal">Paid through AgentPay402</p>
     <h2 class="h2 rainbow holo reveal" id="paid-title">APIs Claude has already paid for.</h2>
-    <p class="lede reveal">Real x402 purchases made from Claude with an approval link (JIN was also paid in JPYC from Muse), signed in a browser wallet and confirmed on chain (Nov 2026). Each “Paid” opens the transaction.</p>
+    <p class="lede reveal">Real x402 purchases made from Claude with an approval link (JIN was also paid in JPYC from Muse), signed in a browser wallet and confirmed on chain (Nov 2026). Each “Paid” opens the transaction. Lightning (L402) payments were confirmed by checking that the SHA-256 of the preimage equals the invoice’s payment hash (Dec 2026); Lightning payments are not recorded on a blockchain, so their “Paid” opens the page of the node that issued the invoice.</p>
     <div class="paid-grid reveal">
       <div class="paid-col">
         <p class="paid-head"><span>Base</span><span>Rabby / MetaMask</span></p>
@@ -533,6 +545,69 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
           </li>
         </ul>
       </div>
+      <div class="paid-col paid-ln">
+        <p class="paid-head"><span>Lightning</span><span>Wallet of Satoshi</span></p>
+        <ul>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">Agent Oracle</span>
+              <span class="api-sub">oracle.getfreequote.org · H100 GPU rental price trend</span>
+              <code class="api-ep api-url">GET https://oracle.getfreequote.org/v1/trends/compute_gpu_h100_1x</code>
+              <button type="button" class="api-hash" data-full="5f5301e6bf39d1650bf5262f899b15c94dd81772c11334dcce1259459f810e21" title="payment hash 5f5301e6bf39d1650bf5262f899b15c94dd81772c11334dcce1259459f810e21 (tap to copy)">payment hash <code>5f5301e6…810e21</code></button>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://amboss.space/node/0362f8c51580f6acc0697ada7e464fd90c9a7302cd834b1f4393e01e9119c97231" rel="noopener" target="_blank" title="The node that issued the invoice">Paid ↗</a>
+              <span class="api-price">1 sat</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">Agent Oracle</span>
+              <span class="api-sub">oracle.getfreequote.org · Cheapest A100 rental</span>
+              <code class="api-ep api-url">GET https://oracle.getfreequote.org/v1/cheapest/compute_gpu_a100_1x</code>
+              <button type="button" class="api-hash" data-full="3ce1cf9942ae9b16d548c46299349e26fa4d68f26c8a5f9c397eb8a1f094e8d2" title="payment hash 3ce1cf9942ae9b16d548c46299349e26fa4d68f26c8a5f9c397eb8a1f094e8d2 (tap to copy)">payment hash <code>3ce1cf99…94e8d2</code></button>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://amboss.space/node/0362f8c51580f6acc0697ada7e464fd90c9a7302cd834b1f4393e01e9119c97231" rel="noopener" target="_blank" title="The node that issued the invoice">Paid ↗</a>
+              <span class="api-price">1 sat</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">BitTuitive</span>
+              <span class="api-sub">api.bittuitive.ai · Bitcoin price, multi-source</span>
+              <code class="api-ep api-url">GET https://api.bittuitive.ai/api/v1/data/btc_price</code>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://amboss.space/node/02dafebbc0ad325d1c94659a9f548bc0dd1b6a34eb865cf14f4fe059c13b86cec6" rel="noopener" target="_blank" title="The node that issued the invoice">Paid ↗</a>
+              <span class="api-price">5 sats</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">LLMOps.Pro</span>
+              <span class="api-sub">llmops-search.fly.dev · Web search</span>
+              <code class="api-ep api-url">GET https://llmops-search.fly.dev/search?q=L402</code>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://amboss.space/node/022ee6620f79c37526e3567da512b2c2bb64780fac103f45dc45104e85307827e4" rel="noopener" target="_blank" title="The node that issued the invoice">Paid ↗</a>
+              <span class="api-price">50 sats</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">Sats4AI</span>
+              <span class="api-sub">sats4ai.com · Text generation</span>
+              <code class="api-ep api-url">POST https://sats4ai.com/api/l402/generate-text</code>
+              <button type="button" class="api-hash" data-full="23b12f205fde911c0b10e0f73de649875ed006bd77d5c1dd01bbc420254cc021" title="payment hash 23b12f205fde911c0b10e0f73de649875ed006bd77d5c1dd01bbc420254cc021 (tap to copy)">payment hash <code>23b12f20…4cc021</code></button>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://amboss.space/node/02ea584e84a59e2aebafe1b12c22d1c1a0eeb873416944442b416ce10f3441518b" rel="noopener" target="_blank" title="The node that issued the invoice">Paid ↗</a>
+              <span class="api-price">40 sats</span>
+            </div>
+          </li>
+        </ul>
+      </div>
     </div>
   </section>
 
@@ -632,6 +707,13 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
     }, { rootMargin: "0px 0px -10% 0px", threshold: 0.12 });
     items.forEach(function (el, i) { el.style.transitionDelay = (el.parentElement.children.length > 2 ? (Array.prototype.indexOf.call(el.parentElement.children, el) % 4) * 70 : 0) + "ms"; io.observe(el); });
   } else items.forEach(function (el) { el.classList.add("in"); });
+  document.querySelectorAll(".api-hash").forEach(function (h) {
+    h.addEventListener("click", async function () {
+      try { await navigator.clipboard.writeText(h.dataset.full); } catch (e) {}
+      h.classList.add("done");
+      setTimeout(function () { h.classList.remove("done"); }, 1400);
+    });
+  });
   var btn = document.getElementById("copy");
   btn.addEventListener("click", async function () {
     try { await navigator.clipboard.writeText(cmd.textContent); } catch (e) {}
