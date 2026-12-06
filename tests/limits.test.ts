@@ -41,7 +41,7 @@ describe("MCP session ids", () => {
   it("are issued signed at initialize and accepted on later requests", async () => {
     const res = await handleMcp(init({ "x-vercel-forwarded-for": "198.51.100.1" }));
     const sid = res.headers.get("mcp-session-id");
-    expect(sid).toMatch(/^[0-9a-f]{32}\.[0-9a-f]{32}$/);
+    expect(sid).toMatch(/^[0-9a-f]{32}\.[0-9a-f]{32}\.t$/);
     expect(validSessionId(sid!)).toBe(true);
     expect((await parse(res)).result.serverInfo.name).toBe("agentpay402");
     const list = await handleMcp(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, { "mcp-session-id": sid! }));
@@ -198,5 +198,29 @@ describe("session stats", () => {
     expect(today.from_anthropic.invalid_pct).toBeGreaterThan(0);
     expect(today.from_anthropic.none_pct).toBeGreaterThan(0);
     expect(JSON.stringify(today)).not.toMatch(/160\.79|ffff/);
+  });
+});
+
+describe("the app name in the session id", () => {
+  it("carries the clientInfo.name sent at initialize, signed: a changed name is not a session", async () => {
+    const { clientNameOf, parseSessionId } = await import("../src/remote/limits.js");
+    const initBody = (name: unknown) => JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name, version: "1" } } });
+    expect(clientNameOf(initBody("claude-ai"))).toBe("claude-ai");
+    expect(clientNameOf(initBody("Meta Muse <b>"))).toBe("Meta-Muse--b-");
+    expect(clientNameOf(initBody("x".repeat(80)))).toHaveLength(40);
+    expect(clientNameOf(initBody(""))).toBeNull();
+    expect(clientNameOf(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }))).toBeNull();
+    const sid = newSessionId("some-app");
+    expect(parseSessionId(sid)).toEqual({ clientName: "some-app" });
+    expect(clientOf(new Request(ORIGIN, { headers: { "mcp-session-id": sid } })).clientName).toBe("some-app");
+    expect(validSessionId(sid.replace(/some-app$/, "other-app"))).toBe(false);
+    // Ids without a name (issued before this) still count as sessions, with no name.
+    expect(parseSessionId(newSessionId())).toEqual({ clientName: null });
+  });
+
+  it("counts initialize requests by client name on the stats page, names only", async () => {
+    await handleMcp(init({ "x-vercel-forwarded-for": "198.51.100.9" }));
+    const stats = await (await handleSessionStats()).json();
+    expect(stats.days[0].initialize_by_client_name.t).toBeGreaterThanOrEqual(1);
   });
 });

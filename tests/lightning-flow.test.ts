@@ -225,3 +225,69 @@ describe("Lightning only when asked, and the fixes for paying on a phone", () =>
     expect(JSON.parse(Buffer.from(sent[0].get("payment-signature")!, "base64").toString()).accepted.extra.invoice).toBe(b1.invoice);
   });
 });
+
+describe("the name of the app and the Lightning notice", () => {
+  it("names no app it has not seen: show_user, show_user_ja and the page say \"your AI agent\", and Lightning is not \"on chain\"", async () => {
+    const { approvalPage } = await import("../src/remote/page.js");
+    const { pageRecord } = await import("../src/remote/payments.js");
+    for (const clientName of [undefined, null, "Meta-Muse", "claude-ai"]) {
+      const { d } = deps(() => [lnAccept()]);
+      d.client = { ...d.client!, clientName };
+      const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+      const html = approvalPage(await pageRecord(r.request_id, new URL(r.approve_url).searchParams.get("t"), d), ORIGIN);
+      for (const text of [r.show_user, r.show_user_ja, html, r.payment.daily_limit]) expect(text).not.toMatch(/Claude/);
+      expect(html).toContain("Your AI agent wants to pay for this API");
+      expect(r.show_user).toContain("Your AI agent then fetches the result");
+      expect(r.show_user_ja).toContain("AIエージェントが結果を取ってきて");
+      expect(r.show_user_ja).toContain("ウォレットごとではなくAIエージェントとの接続ごと");
+      expect(r.show_user).toContain("directly from your wallet to the seller over the Lightning Network");
+      expect(r.show_user_ja).toContain("あなたのウォレットからsellerへ、Lightning Networkで直接送られます");
+      expect(r.show_user).not.toMatch(/on chain\./);
+      expect(r.show_user_ja).not.toContain("チェーン上");
+    }
+  });
+
+  it("uses the app's own name once it is listed, and keeps \"on chain\" for stablecoins", async () => {
+    const { KNOWN_AGENTS, agentName, approvalMessages } = await import("../src/notice.js");
+    KNOWN_AGENTS["test-app"] = { en: "TestApp", ja: "テストアプリ" };
+    try {
+      expect(agentName("test-app")).toEqual({ en: "TestApp", enStart: "TestApp", ja: "テストアプリ" });
+      const { approvalPage } = await import("../src/remote/page.js");
+      const { pageRecord } = await import("../src/remote/payments.js");
+      const { d } = deps(() => [lnAccept()]);
+      d.client = { ...d.client!, clientName: "test-app" };
+      const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+      expect(r.show_user).toContain("TestApp then fetches the result");
+      expect(r.show_user_ja).toContain("テストアプリが結果を取ってきて");
+      expect(approvalPage(await pageRecord(r.request_id, new URL(r.approve_url).searchParams.get("t"), d), ORIGIN)).toContain("TestApp wants to pay for this API");
+    } finally {
+      delete KNOWN_AGENTS["test-app"];
+    }
+    const usdc = approvalMessages({ family: "evm", price: "0.01 USDC", chain: "Base", asset: "USDC", approveUrl: "https://a.test/x" });
+    expect(usdc.en).toContain("directly from your wallet to the seller on chain.");
+    expect(usdc.ja).toContain("あなたのウォレットからsellerへ、直接チェーン上で送られます。");
+    expect(usdc.en).not.toContain("Lightning Network");
+    expect(usdc.en + usdc.ja).not.toMatch(/Claude/);
+  });
+});
+
+describe("the Lightning 24-hour limit", () => {
+  it("counts each payment as its price plus max_fee_sats, per connection, and stops the payment that would go over", async () => {
+    const p = parseParams(new URL(`${ORIGIN}/mcp?daily_sats=250`));
+    const { d } = deps(() => [lnAccept()]);
+    const pay = async () => {
+      const r: any = await requestPayment(p, { url: URL_, asset: "BTC" }, ORIGIN, d);
+      if (r.status !== "awaiting_approval") return r;
+      const token = new URL(r.approve_url).searchParams.get("t");
+      await buildPayment(r.request_id, token, d);
+      return signAndPay(r.request_id, token, PREIMAGE, d);
+    };
+    // 100 sats + 10 (max_fee_sats) = 110 counted each time: 110, 220, then 330 > 250.
+    expect(await pay()).toMatchObject({ status: "fulfilled", paid: true });
+    expect(await pay()).toMatchObject({ status: "fulfilled", paid: true });
+    expect(await pay()).toMatchObject({ status: "blocked", paid: false, message: expect.stringMatching(/per-session limit for Lightning/) });
+    // Another connection has its own count.
+    const other = { ...d, client: { ...d.client!, conn: "s:other" } };
+    expect(((await requestPayment(p, { url: URL_, asset: "BTC" }, ORIGIN, other)) as any).status).toBe("awaiting_approval");
+  });
+});

@@ -49,6 +49,8 @@ export interface Client {
   anthropic: boolean;
   /** The session id the caller sent: one this server signed, one it did not (e.g. from before ids were signed), or none. */
   session?: "valid" | "invalid" | "none";
+  /** clientInfo.name sent at initialize, carried in the signed session id (null when not sent or no session). */
+  clientName?: string | null;
 }
 
 /** The server's secret (AGENTPAY_SESSION_SECRET, else the store's token, which is already set). */
@@ -75,17 +77,42 @@ const sessionKey = () => keyFor("session");
 
 const sign = (nonce: string) => createHmac("sha256", sessionKey()).update(nonce).digest("hex").slice(0, 32);
 
-/** A new session id: "<random>.<signature>". */
-export function newSessionId(): string {
+/**
+ * The clientInfo.name an MCP initialize request carries, cut to letters, digits, ".", "_" and "-" (others become
+ * "-"), at most 40 characters; null when there is none.
+ */
+export function clientNameOf(body: string): string | null {
+  try {
+    const j = JSON.parse(body);
+    const init = (Array.isArray(j) ? j : [j]).find((m) => m?.method === "initialize");
+    const name = init?.params?.clientInfo?.name;
+    if (typeof name !== "string" || !name.trim()) return null;
+    return name.trim().replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 40);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A new session id: "<random>.<signature>", or "<random>.<signature>.<client name>" with the clientInfo.name sent at
+ * initialize (signed with the random part), so later calls know which app they come from without stored state.
+ */
+export function newSessionId(clientName?: string | null): string {
   const nonce = randomBytes(16).toString("hex");
-  return `${nonce}.${sign(nonce)}`;
+  return clientName ? `${nonce}.${sign(`${nonce}.${clientName}`)}.${clientName}` : `${nonce}.${sign(nonce)}`;
+}
+
+/** A session id this server issued, with the client name in it; null when it is not one. */
+export function parseSessionId(id: string): { clientName: string | null } | null {
+  const m = /^([0-9a-f]{32})\.([0-9a-f]{32})(?:\.([A-Za-z0-9._-]{1,40}))?$/.exec(id);
+  if (!m) return null;
+  const want = sign(m[3] ? `${m[1]}.${m[3]}` : m[1]);
+  return timingSafeEqual(Buffer.from(want), Buffer.from(m[2])) ? { clientName: m[3] ?? null } : null;
 }
 
 /** Whether a session id was issued by this server. */
 export function validSessionId(id: string): boolean {
-  const m = /^([0-9a-f]{32})\.([0-9a-f]{32})$/.exec(id);
-  if (!m) return false;
-  return timingSafeEqual(Buffer.from(sign(m[1])), Buffer.from(m[2]));
+  return parseSessionId(id) !== null;
 }
 
 const v4 = (ip: string): number | null => {
@@ -117,7 +144,8 @@ export function clientOf(req: Request): Client {
   const ip = raw ? `ip:${digest(raw)}` : "unknown";
   const anthropic = raw ? isAnthropicIp(raw) : false;
   const session = req.headers.get("mcp-session-id")?.trim();
-  if (session && validSessionId(session)) return { conn: `s:${digest(session)}`, bySession: true, ip, anthropic, session: "valid" };
+  const parsed = session ? parseSessionId(session) : null;
+  if (session && parsed) return { conn: `s:${digest(session)}`, bySession: true, ip, anthropic, session: "valid", clientName: parsed.clientName };
   return { conn: ip, bySession: false, ip, anthropic, session: session ? "invalid" : "none" };
 }
 
@@ -198,3 +226,22 @@ export const statKey = (now: number, session: "valid" | "invalid" | "none", anth
 /** The day counters before they were split (session / nosession), still read for the overall share. */
 export const legacyStatKey = (now: number, withSession: boolean) =>
   `ap:stat:${new Date(now).toISOString().slice(0, 10)}:${withSession ? "session" : "nosession"}`;
+
+/**
+ * Day counters of MCP initialize requests by clientInfo.name (cut as clientNameOf does), to see which apps connect
+ * and what they send as their name: at most MAX_CLIENT_NAMES names a day, counts only, no ids or IPs.
+ */
+const MAX_CLIENT_NAMES = 30;
+const clientDay = (now: number) => new Date(now).toISOString().slice(0, 10);
+export const clientNamesKey = (now: number) => `ap:clients:${clientDay(now)}`;
+export const clientCountKey = (now: number, name: string) => `ap:clientn:${clientDay(now)}:${name}`;
+
+export async function countClientName(store: Store, name: string | null, now = Date.now()): Promise<void> {
+  const n = name ?? "(none)";
+  const names = (await store.get<string[]>(clientNamesKey(now))) ?? [];
+  if (!names.includes(n)) {
+    if (names.length >= MAX_CLIENT_NAMES) return;
+    await store.set(clientNamesKey(now), [...names, n], 3 * 86400);
+  }
+  await store.incr(clientCountKey(now, n), 1, 3 * 86400);
+}

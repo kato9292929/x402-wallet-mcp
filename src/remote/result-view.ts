@@ -27,6 +27,23 @@ function table(rows: Record<string, unknown>[]): string {
 const isRowList = (v: unknown): v is Record<string, unknown>[] =>
   Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === "object" && !Array.isArray(x));
 
+const MAX_DEPTH = 6;
+const MAX_LINES = 300;
+
+/**
+ * An object as a list under its own field names: a nested object is spread out with the names joined by "."
+ * (data.price_usd), a list of objects becomes a table under its name (data.sources). Past MAX_DEPTH levels an object
+ * is shown as JSON; past MAX_LINES lines the rest is left out and counted.
+ */
+function flatten(obj: Record<string, unknown>, prefix: string, depth: number, out: string[]): void {
+  for (const [k, v] of Object.entries(obj)) {
+    const name = prefix ? `${prefix}.${k}` : k;
+    if (isRowList(v)) out.push(`${name}:`, table(v));
+    else if (v && typeof v === "object" && !Array.isArray(v) && depth < MAX_DEPTH && Object.keys(v).length) flatten(v as Record<string, unknown>, name, depth + 1, out);
+    else out.push(`- ${name}: ${cell(v)}`);
+  }
+}
+
 /** The body as text to show: JSON as tables and lists under its own field names, anything else as it came. */
 export function formatBody(body: unknown, encoding?: string, contentType?: string): string {
   if (body === null || body === undefined || body === "") return "(empty response)";
@@ -41,11 +58,9 @@ export function formatBody(body: unknown, encoding?: string, contentType?: strin
   if (isRowList(json)) return table(json);
   if (json && typeof json === "object" && !Array.isArray(json)) {
     const out: string[] = [];
-    for (const [k, v] of Object.entries(json as Record<string, unknown>)) {
-      if (isRowList(v)) out.push(`${k}:`, table(v));
-      else out.push(`- ${k}: ${cell(v)}`);
-    }
-    return out.join("\n");
+    flatten(json as Record<string, unknown>, "", 1, out);
+    const lines = out.join("\n").split("\n");
+    return lines.length > MAX_LINES ? `${lines.slice(0, MAX_LINES).join("\n")}\n(${lines.length - MAX_LINES} more lines left out)` : lines.join("\n");
   }
   return Array.isArray(json) ? json.map((x) => `- ${cell(x)}`).join("\n") : cell(json);
 }
