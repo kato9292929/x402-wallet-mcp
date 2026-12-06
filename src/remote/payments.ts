@@ -32,7 +32,7 @@ import {
   type NetRefusal,
 } from "../safe/netfail.js";
 import { offerChangedDetail } from "../x402/explain.js";
-import { RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, SHOW_USER_INSTRUCTION, showUserForApproval } from "../notice.js";
+import { APPROVAL_NEXT_STEP, RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, approvalMessages } from "../notice.js";
 import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { chainReader, checkSmartWalletSignature, type ChainReader } from "./smart-signature.js";
 import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
@@ -243,7 +243,13 @@ export function phantomBrowseLink(pageUrl: string, origin: string): string {
 
 // ------------------------------------------------------------------ request_x402_payment
 
-export async function requestPayment(params: RemoteParams, input: HttpRequestInput, origin: string, deps: FlowDeps) {
+export async function requestPayment(
+  params: RemoteParams,
+  input: HttpRequestInput,
+  origin: string,
+  deps: FlowDeps,
+  opts: { conditions?: { en: string; ja: string } } = {},
+) {
   const requester = await requesterFor(params, deps);
   const prep = await requester.prepare(input);
   if (prep.kind === "result") return prep.result;
@@ -341,22 +347,23 @@ export async function requestPayment(params: RemoteParams, input: HttpRequestInp
       probe: prep.probeOut,
       price_check: prep.priceCheck,
       warnings: prep.warnings.length ? prep.warnings : undefined,
-      show_user: showUserForApproval(lightning ? "lightning" : solana ? "solana" : ("evm" as const), {
-        asset: symbol,
-        chain: CHAINS[sel.network]?.name,
-        jpy: sel.currency === "JPY",
-        permit2: sel.assetInfo.transfer === "permit2",
-        crossmint,
-      }),
-      next_step:
-        `${SHOW_USER_INSTRUCTION} Nothing has been paid yet. Tell the user this is ${price} on ${CHAINS[sel.network]?.name}, signed in ${signWith}. ` +
-        (lightning
-          ? "Show the user approve_url as a link. If they will pay with a phone wallet, they open the link on the phone (the page shows a QR code to scan with the camera), press Pay, pay in the wallet app, then paste the payment's preimage on the page (or give it to you: then call submit_lightning_preimage). Routing fees are added on top, and Lightning payments cannot be refunded. "
-          : solana
-            ? "Show the user approve_url as a link (and phantom_app_url for approving on a phone in the Phantom app). "
-            : "Show the user approve_url as a link to open in a browser with Rabby or MetaMask. ") +
-        "The link expires in 5 minutes. If Phantom says the request could not be simulated, the user can cancel: nothing is paid. " +
-        "After the user says they approved or rejected, call get_x402_result with request_id.",
+      // The text the user sees, written by the server (English and Japanese) with the link in step 1.
+      ...(() => {
+        const msgs = approvalMessages({
+          family: lightning ? "lightning" : solana ? "solana" : "evm",
+          price,
+          chain: CHAINS[sel.network]?.name ?? sel.network,
+          asset: symbol,
+          approveUrl,
+          phantomUrl: solana ? phantomBrowseLink(approveUrl, origin) : undefined,
+          jpy: sel.currency === "JPY",
+          permit2: sel.assetInfo.transfer === "permit2",
+          crossmint,
+          conditions: opts.conditions,
+        });
+        return { show_user: msgs.en, show_user_ja: msgs.ja };
+      })(),
+      next_step: APPROVAL_NEXT_STEP + (lightning ? " If the user gives you the payment's preimage instead of pasting it on the page, call submit_lightning_preimage." : ""),
     }),
   );
 }
@@ -460,16 +467,9 @@ export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: s
     },
     origin,
     deps,
+    // Input the user did not give came from the API's example: the fixed text shows those conditions before the steps.
+    { conditions: conditionsText(exampleConditions(choice)) },
   );
-  // Input the user did not give came from the API's example: the user sees those conditions before signing.
-  const conditions = r.status === "awaiting_approval" ? exampleConditions(choice) : null;
-  if (conditions) {
-    r.show_user = `${conditions}\n\n${r.show_user}`;
-    r.next_step =
-      "The input came from the API's example, not from the user's request: before the user signs, tell them these conditions (the first " +
-      "line of show_user) and ask whether they are what they want. If not, do not let them sign this link; call buy_data again with body / " +
-      `query_params built from their answer. ${r.next_step}`;
-  }
   return {
     ...r,
     // The network and price actually asked for (the 402 may choose another of the seller's options than the Bazaar's cheapest).
@@ -632,6 +632,12 @@ async function buildUnsigned(prep: Prepared, payer: string) {
   if (!(typeof raw.maxTimeoutSeconds === "number" && raw.maxTimeoutSeconds > 0)) raw = { ...raw, maxTimeoutSeconds: 300 };
   const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] } as unknown as PaymentRequired);
   return { family, payload, messageBytes, typedData };
+}
+
+/** The example-input line of buy_data in English and Japanese. */
+function conditionsText(en: string | null): { en: string; ja: string } | undefined {
+  if (!en) return undefined;
+  return { en, ja: en.replace("Buying with these conditions (the API's example; you did not choose them): ", "この条件で買います（APIの例の値で、あなたが選んだものではありません）：") };
 }
 
 /** What the approval page needs to pay a Lightning invoice. */

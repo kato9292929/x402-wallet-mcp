@@ -1,0 +1,63 @@
+const MAX_ROWS = 100;
+const MAX_TEXT = 20_000;
+const cell = (v) => {
+    if (v === null || v === undefined)
+        return "";
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+};
+/** An array of plain objects as a Markdown table, columns in the order the keys first appear. */
+function table(rows) {
+    const cols = [];
+    for (const r of rows)
+        for (const k of Object.keys(r))
+            if (!cols.includes(k))
+                cols.push(k);
+    const shown = rows.slice(0, MAX_ROWS);
+    const lines = [`| ${cols.map(cell).join(" | ")} |`, `| ${cols.map(() => "-").join(" | ")} |`, ...shown.map((r) => `| ${cols.map((c) => cell(r[c])).join(" | ")} |`)];
+    if (rows.length > shown.length)
+        lines.push(`(${shown.length} of ${rows.length} rows)`);
+    return lines.join("\n");
+}
+const isRowList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === "object" && !Array.isArray(x));
+/** The body as text to show: JSON as tables and lists under its own field names, anything else as it came. */
+export function formatBody(body, encoding, contentType) {
+    if (body === null || body === undefined || body === "")
+        return "(empty response)";
+    if (encoding === "base64")
+        return `(binary data, ${contentType ?? "unknown type"})`;
+    const text = String(body);
+    let json;
+    try {
+        json = JSON.parse(text);
+    }
+    catch {
+        return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n(cut at ${MAX_TEXT} characters)` : text;
+    }
+    if (isRowList(json))
+        return table(json);
+    if (json && typeof json === "object" && !Array.isArray(json)) {
+        const out = [];
+        for (const [k, v] of Object.entries(json)) {
+            if (isRowList(v))
+                out.push(`${k}:`, table(v));
+            else
+                out.push(`- ${k}: ${cell(v)}`);
+        }
+        return out.join("\n");
+    }
+    return Array.isArray(json) ? json.map((x) => `- ${cell(x)}`).join("\n") : cell(json);
+}
+const DELIVERED = new Set(["fulfilled", "recovered_by_retry"]);
+export const DATA_NEXT_STEP = "Show data exactly as written: add no preface, explanation or remarks about it.";
+/**
+ * get_x402_result / submit_lightning_preimage as a tool result: for a delivered purchase the text holds only the
+ * formatted data (and the steps for Claude); the full record is structuredContent. Other states are returned whole.
+ */
+export function resultView(r) {
+    if (!DELIVERED.has(r.status) || r.body === undefined) {
+        return { content: [{ type: "text", text: JSON.stringify(r, null, 2) }], structuredContent: r };
+    }
+    const view = { status: r.status, data: formatBody(r.body, r.encoding, r.content_type), next_step: DATA_NEXT_STEP };
+    return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }], structuredContent: r };
+}

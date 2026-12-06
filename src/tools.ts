@@ -12,7 +12,7 @@ import { PaymentError, type X402Requester } from "./x402/request.js";
  * remote server (src/remote). `register` is the server's registerTool with a zod shape as input.
  */
 
-export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean; structuredContent?: Record<string, unknown> };
 
 /** Carries a full result that should be returned with isError: true. */
 export class ResultError extends Error {

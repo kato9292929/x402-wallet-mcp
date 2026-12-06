@@ -119,7 +119,7 @@ describe("remote: choosing the chain (any connection URL pays on Solana and Base
     // Solana through PayAI (it has settled Phantom-signed payments) comes before Base.
     expect(await pick([exactReq("5000", BASE_SEPOLIA), known])).toMatchObject({ network: SOLANA_DEVNET, sign_with: "Phantom" });
     const solLink = await requestPayment(url(""), { url: URL_ }, ORIGIN, setup({ accepts: [exactReq("5000", BASE_SEPOLIA), known] }).deps);
-    expect(solLink.show_user).toMatch(/Phantom app link/); // Solana: the phone line
+    expect(solLink.show_user).toMatch(/On a phone, open this link instead to sign in the Phantom app: https:\/\/phantom\.app\//); // Solana: the phone line
     // A Solana facilitator not seen yet: Base, even with a Solana address in the URL and Solana cheaper.
     expect(await pick([solReq("5000"), exactReq("5000", BASE_SEPOLIA)], `solana=${sol}&`)).toMatchObject({ network: BASE_SEPOLIA });
     expect(await pick([solReq("4000"), exactReq("5000", BASE_SEPOLIA)])).toMatchObject({ network: BASE_SEPOLIA });
@@ -175,12 +175,17 @@ describe("remote: approval flow (Base)", () => {
     expect(r.phantom_app_url).toBeUndefined(); // Base: signed in Rabby / MetaMask, not Phantom
     expect(r.payment.sign_with).toBe("Rabby / MetaMask");
     // Text for the user with the link: how to pay, 30 minutes, the notice and the terms; Base has no phone line.
-    expect(r.show_user).toMatch(/^How to pay\n/);
+    // A fixed text with the link in step 1 (English and Japanese); the model only shows it.
+    expect(r.show_user).toMatch(/^Approval link for 0\.005 USDC on Base Sepolia\. Nothing has been paid yet\.\n\nHow to pay\n1\. Open the approval link: https:\/\/agentpay\.test\/approve\//);
+    expect(r.show_user_ja).toMatch(/^0\.005 USDC（Base Sepolia）を払う承認リンクです。まだ何も決済されていません。\n\n払い方\n1\. 承認リンクを開く：https:\/\/agentpay\.test\/approve\//);
+    expect(r.show_user_ja).toContain("利用規約：https://agentpay.x402jp.com/terms");
+    // The model is not asked to translate, put together or add to it.
+    expect(r.next_step).not.toMatch(/translate|Tell the user|as a link/i);
     expect(r.show_user).toMatch(/kept for 30 minutes/);
     expect(r.show_user).toMatch(/not a party to the transaction/);
     expect(r.show_user).toContain("Terms: https://agentpay.x402jp.com/terms");
-    expect(r.show_user).not.toMatch(/Phantom app link/);
-    expect(r.next_step).toMatch(/^Show the user show_user together with the approval link/);
+    expect(r.show_user).not.toMatch(/Phantom app/);
+    expect(r.next_step).toMatch(/exactly as written: add nothing before or after it/);
     expect((await getResult(r.request_id, deps)).status).toBe("awaiting_approval");
     expect(sellerCalls).toHaveLength(1); // the unpaid 402 only
 

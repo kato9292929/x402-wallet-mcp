@@ -61,28 +61,33 @@ function fromObject(obj, source) {
  * body. Returns undefined if neither is present.
  */
 export function parsePaymentRequired(getHeader, bodyText) {
+    let x402;
     const header = getHeader("payment-required");
     if (header) {
         try {
-            const parsed = fromObject(decodeBase64Json(header), "header");
-            if (parsed)
-                return parsed;
+            x402 = fromObject(decodeBase64Json(header), "header");
         }
         catch {
             // fall through to the body
         }
     }
-    if (bodyText) {
+    if (!x402 && bodyText) {
         try {
-            const parsed = fromObject(JSON.parse(bodyText), "body");
-            if (parsed)
-                return parsed;
+            x402 = fromObject(JSON.parse(bodyText), "body");
         }
         catch {
             // not JSON: try L402
         }
     }
-    return parseL402(getHeader, bodyText);
+    const l402 = parseL402(getHeader, bodyText);
+    if (!x402)
+        return l402;
+    // Both in one 402 (x402 terms and an L402 challenge): the L402 challenge is one more option, after the x402 ones.
+    if (l402) {
+        const extra = { ...l402.accepts[0], index: x402.accepts.length };
+        return { ...x402, accepts: [...x402.accepts, extra] };
+    }
+    return x402;
 }
 /** The parameters of every `L402` (or the former name `LSAT`) challenge in a WWW-Authenticate value. */
 export function l402Challenges(value) {
@@ -107,7 +112,11 @@ export function l402Challenges(value) {
  * invoices the 402 offered is kept in `extra.invoiceCount` (only one is paid).
  */
 export function parseL402(getHeader, bodyText) {
-    let found = l402Challenges(getHeader("www-authenticate")).filter((c) => c.invoice);
+    // The invoice may be only in X-Invoice (BitTuitive repeats it there).
+    const xInvoice = getHeader("x-invoice")?.trim();
+    let found = l402Challenges(getHeader("www-authenticate"))
+        .map((c) => (c.invoice ? c : { ...c, invoice: xInvoice || undefined }))
+        .filter((c) => c.invoice);
     let source = "header";
     if (!found.length && bodyText) {
         try {

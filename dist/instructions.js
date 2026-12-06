@@ -20,7 +20,7 @@ export const REMOTE_INSTRUCTIONS = [
         "asset (JPYC is paid on Polygon, or on Kaia when the seller takes it only there). When the user asks to pay with Lightning (sellers using L402 or x402 lnbtc), set asset BTC: they pay in a wallet app and " +
         "paste the payment's preimage on the page, or give it to you for submit_lightning_preimage.",
     "   To look around first, use list_bazaar_resources with a short query, and get_resource_details to read an endpoint's input schema.",
-    "2. Show the approval link together with show_user, in the user's language and in full.",
+    "2. Show show_user_ja to a Japanese-speaking user, and show_user to anyone else, exactly as written: it already holds the approval link.",
     "3. After the user says they approved, call get_x402_result and show the data the user paid for first, as it came: the body as a " +
         "table (or a list) with its own field names. Explanations or additions come after it, and only if the user asks for them.",
     "",

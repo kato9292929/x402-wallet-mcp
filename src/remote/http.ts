@@ -1,7 +1,8 @@
 import { createMcpHandler, getPublicOrigin } from "mcp-handler";
 import { z } from "zod";
 import { VERSION } from "../server.js";
-import { registerReadOnlyTools, requestShape, ResultError, run } from "../tools.js";
+import { registerReadOnlyTools, requestShape, ResultError, run, type ToolResult } from "../tools.js";
+import { resultView } from "./result-view.js";
 import { PaymentError } from "../x402/request.js";
 import { messagePage, approvalPage } from "./page.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
@@ -29,6 +30,16 @@ import { AddressWallet } from "./wallet.js";
  *   /approve/<id>?t=<token>        approval page
  *   /api/approve/<id>/<action>     build | sign | reject (called by the page)
  */
+
+/** A purchase's result as shown: the formatted data only for a delivered one (the record in structuredContent). */
+function viewOf(out: ToolResult): ToolResult {
+  if (out.isError) return out;
+  try {
+    return resultView(JSON.parse(out.content[0].text));
+  } catch {
+    return out;
+  }
+}
 
 async function deps(): Promise<FlowDeps> {
   return { store: await getStore() };
@@ -68,9 +79,9 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
         "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
         "user (what happened, whose side, what to do next) and no link. When the checks pass it returns approve_url, payment.chain and " +
         "payment.sign_with (the wallet to sign in), phantom_app_url for Solana (to approve on a phone in the Phantom app), request_id, " +
-        "expires_at (5 minutes) and show_user: text for the user (how to pay, that the result is kept 30 minutes, and the notice with the " +
-        "terms link), to show as is, translated into the user's language. " +
-        "Any connection pays on Solana, Base and Polygon. Show approve_url to the user as a link, then call get_x402_result with request_id " +
+        "expires_at (5 minutes), and show_user (English) and show_user_ja (Japanese): the complete text for the user, with the approval link in " +
+        "it (how to pay, that the result is kept 30 minutes, and the notice with the terms link), to show exactly as written. " +
+        "Any connection pays on Solana, Base and Polygon. Show the user the text in their language as written, then call get_x402_result with request_id " +
         "after the user says they approved. This tool moves no money itself: the payment happens only when the user signs the approval link in their own wallet.",
       inputSchema: {
         ...requestShape,
@@ -177,7 +188,7 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ request_id, preimage }: { request_id: string; preimage: string }) => run(() => submitPreimage(request_id, preimage, d)),
+    async ({ request_id, preimage }: { request_id: string; preimage: string }) => viewOf(await run(() => submitPreimage(request_id, preimage, d))),
   );
 
   register(
@@ -194,7 +205,7 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
       inputSchema: { request_id: z.string().describe("request_id returned by request_x402_payment") },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ request_id }: { request_id: string }) => run(() => getResult(request_id, d)),
+    async ({ request_id }: { request_id: string }) => viewOf(await run(() => getResult(request_id, d))),
   );
 }
 

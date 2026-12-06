@@ -31,6 +31,10 @@ export class PaymentError extends Error {
         this.name = "PaymentError";
     }
 }
+/** The user asked to pay with Lightning (asset BTC, or network lightning). */
+export function wantsLightning(input) {
+    return input.asset?.toUpperCase() === "BTC" || input.network === "lightning";
+}
 function buildInit(input, extraHeaders = {}) {
     const method = (input.method ?? "GET").toUpperCase();
     const headers = { ...(input.headers ?? {}), ...extraHeaders };
@@ -274,7 +278,11 @@ export class X402Requester {
     }
     /** Fetches the URL without paying and returns the parsed 402 (if any). */
     async probe(input) {
-        const res = await this.fetchImpl(input.url, buildInit(input));
+        // Some sellers (BitTuitive) return the L402 challenge only to a client that says it speaks L402
+        // (`Authorization: L402`, per their docs); a plain request gets their x402 (USDC) 402. Sent only when the
+        // user asked to pay with Lightning, and never over an Authorization header the request already has.
+        const extra = wantsLightning(input) && !Object.keys(input.headers ?? {}).some((h) => h.toLowerCase() === "authorization") ? { authorization: "L402" } : {};
+        const res = await this.fetchImpl(input.url, buildInit(input, extra));
         if (res.status !== 402)
             return { status: res.status, mpp: false, response: res };
         const bodyText = await res.text();
@@ -635,6 +643,16 @@ export class X402Requester {
             }
             // A Lightning seller, asked to pay in BTC, on a server with no way to pay Lightning (the local server without NWC).
             const lightningOffered = evaluated.some((c) => chainInfo(c.requirement.network)?.family === "lightning");
+            // Asked to pay with Lightning, and the URL returned no Lightning invoice (even to `Authorization: L402`).
+            if (!lightningOffered && wantsLightning(input)) {
+                const offered = [...new Set(pr.accepts.map((a) => `${a.assetInfo?.symbol ?? a.asset ?? "?"} on ${chainInfo(a.network)?.name ?? a.network}`))].join(", ");
+                return done(this.blocked(input, "lightning_not_offered", `This URL did not return a Lightning invoice (it returned: ${offered || "nothing payable"}). Payment was not made.`, {
+                    offered,
+                    detail: `This URL did not return a Lightning invoice; it returned ${offered || "nothing payable"}. Nothing was paid. Pay in another asset it takes, or use the seller's Lightning URL if it has one.`,
+                    detail_ja: `このURLはLightningの請求を返しませんでした（返したのは ${offered || "払える選択肢なし"}）。何も決済していません。ほかの資産で払うか、sellerにLightning用のURLがあればそちらを使ってください。`,
+                    probe: probeOut,
+                }));
+            }
             const canPayLightning = this.deps.provider?.chains().includes(LNBTC) || !!this.deps.nwc;
             if (lightningOffered && !canPayLightning && ctx.asset?.toUpperCase() === "BTC") {
                 return done(this.blocked(input, "lightning_needs_nwc", "Paying with Lightning needs NWC_CONNECTION_STRING (a Nostr Wallet Connect connection to your Lightning wallet). Payment was not made.", { probe: probeOut }));

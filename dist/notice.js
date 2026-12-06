@@ -1,5 +1,5 @@
 /**
- * Text for Claude to show the user, translated into their language: how to finish a payment and the
+ * Text for the user: how to finish a payment and the
  * notice from the terms (AgentPay402 is not a party to the transaction; Terms Article 2.2–2.4).
  */
 export const TERMS_URL = "https://agentpay.x402jp.com/terms";
@@ -53,6 +53,69 @@ export function showUserForApproval(family, pay = {}) {
         NOTICE,
     ].join("\n");
 }
+export const NOTICE_JA = [
+    "ご注意",
+    "- 支払いとデータのやり取りは、あなたとAPIの提供者（seller）の間のものです。AgentPay402は仕組みを提供するだけで、取引の当事者ではありません。",
+    "- AgentPay402は、あなたの資金も鍵も預かりません。支払いは、あなたのウォレットからsellerへ直接チェーン上で送られます。",
+    "- アルファ版のため、機能や対応ウォレットは変わることがあります。",
+    `利用規約：${TERMS_URL}`,
+    `プライバシーポリシー：${PRIVACY_URL}`,
+].join("\n");
+/**
+ * The complete text shown with an approval link, written by the server in English and Japanese so it reads the same
+ * every time: a one-line summary, the conditions taken from an example (if any), the steps with the link in step 1,
+ * then the notice. Claude shows it as written; nothing is translated or put together by the model.
+ */
+export function approvalMessages(t) {
+    const ln = t.family === "lightning";
+    const en = showUserForApproval(t.family, { asset: t.asset, chain: t.chain, jpy: t.jpy, permit2: t.permit2, crossmint: t.crossmint })
+        .replace(/^1\. Open the approval link and check/m, `1. Open the approval link: ${t.approveUrl}\n   Check`)
+        .replace("   On a phone, open the Phantom app link instead, to sign in the Phantom app.", t.phantomUrl ? `   On a phone, open this link instead to sign in the Phantom app: ${t.phantomUrl}` : "   On a phone, open the link in the Phantom app.");
+    const head = (s) => s;
+    const enOut = [
+        head(`Approval link for ${t.price} on ${t.chain}. Nothing has been paid yet.`),
+        ...(t.conditions ? ["", t.conditions.en, "If these are not what you want, do not sign: tell Claude what you want instead."] : []),
+        "",
+        en,
+    ].join("\n");
+    const ja = [
+        `${t.price}（${t.chain}）を払う承認リンクです。まだ何も決済されていません。`,
+        ...(t.conditions ? ["", t.conditions.ja, "この条件でよくなければ署名せず、Claudeに条件を伝えてください。"] : []),
+        "",
+        "払い方",
+        `1. 承認リンクを開く：${t.approveUrl}`,
+        `   金額${t.asset ? `（${t.chain}の${t.asset}）` : ""}、API、払い先のアドレスを確かめます。`,
+        ln
+            ? "2. スマホのウォレット（Wallet of Satoshi、Phoenixなど）で払う場合は、ページのQRコードをスマホのカメラで読んでページをスマホで開き、Payを押してウォレットアプリで払います。払ったら、支払いの詳細にあるpreimage（Wallet of Satoshiは「Advanced」）をコピーしてページに貼ります。払うまで何も支払われません。"
+            : "2. ウォレットで署名します（SolanaはPhantom、BaseとPolygonはRabbyかMetaMask）。署名するまで何も支払われません。",
+        ...(ln
+            ? [
+                "   ルーティング手数料は価格に上乗せされます。Lightningの支払いは返金できません。データが届かなかった場合は、preimageが支払いの証拠です。",
+                "   Lightningには払う側のアドレスがないため、24時間の上限は、ウォレットごとではなくClaudeとの接続ごとに数えます。",
+            ]
+            : []),
+        ...(t.permit2
+            ? [`   ${t.chain}の${t.asset ?? "このトークン"}で初めて払うときは、先にPermit2に24時間の上限額まで動かすことを許可するよう、ウォレットに求められます（取引なので、ガス代はあなたの負担です）。そのあと支払いに署名します。`]
+            : []),
+        ...(t.jpy ? ["   JPYCの支払いは、ドルとは別に、JPYCの単位の上限（1回ごと・24時間ごと）で数えます。"] : []),
+        ...(t.family === "solana" ? [t.phantomUrl ? `   スマホで署名する場合は、こちらをPhantomアプリで開きます：${t.phantomUrl}` : "   スマホで署名する場合は、リンクをPhantomアプリで開きます。"] : []),
+        ...(t.crossmint
+            ? [
+                "   ブラウザのウォレットがない場合は、ページの「Sign with Crossmint」を押します。Crossmintからメールで届くコードでログインし、パスキーかメールのコードで署名するCrossmintのウォレットを作ります（次回も同じログインで同じウォレットが出ます）。",
+                "   表示されたウォレットのアドレスに、https://faucet.circle.com からBase SepoliaのテストUSDCを送ってください。テスト用で、Base Sepoliaだけです。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはありません。",
+            ]
+            : []),
+        "3. ここに戻って「承認した」と送ってください。Claudeが結果を取ってきて、データを表示します。",
+        `   結果は${RESULT_KEPT_MINUTES}分しか残らないので、早めに戻ってきてください。`,
+        "リンクは5分で切れます。ウォレットが「シミュレーションできない」と警告したら、キャンセルしてください。何も支払われません。",
+        "",
+        NOTICE_JA,
+    ].join("\n");
+    return { en: enOut, ja };
+}
+/** What Claude does with an approval: show the fixed text as is. */
+export const APPROVAL_NEXT_STEP = "Show show_user_ja to a user who writes in Japanese, and show_user to anyone else, exactly as written: add nothing before or after it. " +
+    "After the user says they approved or rejected, call get_x402_result with request_id.";
 export const SHOW_USER_INSTRUCTION = "Show the user show_user together with the approval link: translate it into the user's language and show it in full, without leaving anything out.";
 /**
  * How the bought data is shown: first, as it came. Worded about showing the data only, never about other tools

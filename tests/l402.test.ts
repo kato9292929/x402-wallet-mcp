@@ -106,7 +106,7 @@ function deps(paid: (h: Headers) => Response = () => new Response(JSON.stringify
       const url = String(input);
       if (url.endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
       const h = new Headers(init?.headers);
-      if (h.get("authorization") || h.get("payment-signature")) {
+      if (/^L402 \S+:/.test(h.get("authorization") ?? "") || h.get("payment-signature")) {
         sent.push(h);
         return paid(h);
       }
@@ -161,5 +161,79 @@ describe("paying an L402 API through an approval link", () => {
     expect(out).toMatchObject({ status: "not_delivered", paid: true });
     const result: any = await getResult(r.request_id, d);
     expect(result.lightning).toMatchObject({ protocol: "l402", delivered: false, preimage: PREIMAGE });
+  });
+});
+
+describe("getting the L402 challenge (BitTuitive-style: only to a client that says it speaks L402)", () => {
+  const usdc402 = () => {
+    const pr = { x402Version: 2, accepts: [exactReq("1000", BASE)] };
+    return new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(pr)).toString("base64") } });
+  };
+  function seller(challenge: (inv: string) => Record<string, string>) {
+    const seen: (string | null)[] = [];
+    const d: FlowDeps = {
+      store: memoryStore(),
+      client: { conn: "s:test", bySession: true, ip: "ip:x", anthropic: true },
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
+        const auth = new Headers(init?.headers).get("authorization");
+        seen.push(auth);
+        // A plain request gets the x402 (USDC) 402 only; `Authorization: L402` or `LSAT` gets the Lightning challenge.
+        if (auth === "L402" || auth === "LSAT") return new Response("{}", { status: 402, headers: challenge(invoice()) });
+        return usdc402();
+      }) as typeof fetch,
+      requesterOverrides: { probe: async () => ({ status: "unscored", host: "l402.test" }) as any, bazaarPrice: async () => null },
+    };
+    return { d, seen };
+  }
+
+  it("asks with Authorization: L402 when the user pays with Lightning, and reads WWW-Authenticate", async () => {
+    const { d, seen } = seller((inv) => ({ "www-authenticate": `L402 macaroon="${MACAROON}", invoice="${inv}"` }));
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    expect(r.status).toBe("awaiting_approval");
+    expect(r.payment).toMatchObject({ network: LNBTC, price: "5 sats" });
+    expect(seen[0]).toBe("L402");
+    // The fixed text for the user, in both languages, with the link in step 1.
+    expect(r.show_user).toMatch(/^Approval link for 5 sats on Lightning\. Nothing has been paid yet\./);
+    expect(r.show_user_ja).toMatch(/^5 sats（Lightning）を払う承認リンクです。/);
+    expect(r.show_user_ja).toContain(`1. 承認リンクを開く：${r.approve_url}`);
+  });
+
+  it("reads the former name LSAT, and an invoice given only in X-Invoice", async () => {
+    const lsat = seller((inv) => ({ "www-authenticate": `LSAT macaroon="${MACAROON}", invoice="${inv}"` }));
+    expect(((await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, lsat.d)) as any).status).toBe("awaiting_approval");
+    const xinv = seller((inv) => ({ "www-authenticate": `L402 macaroon="${MACAROON}"`, "x-invoice": inv }));
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, xinv.d);
+    expect(r.status).toBe("awaiting_approval");
+    expect(r.payment.price).toBe("5 sats");
+  });
+
+  it("does not send Authorization: L402 unless the user pays with Lightning (USDC is unchanged)", async () => {
+    const { d, seen } = seller((inv) => ({ "www-authenticate": `L402 macaroon="${MACAROON}", invoice="${inv}"` }));
+    const r: any = await requestPayment(params, { url: URL_ }, ORIGIN, d);
+    expect(r.payment.network).toBe(BASE);
+    expect(seen.every((a) => a === null)).toBe(true);
+  });
+
+  it("no Lightning invoice even when asked: blocked, saying what the URL returned", async () => {
+    const d: FlowDeps = { ...seller(() => ({})).d, fetch: (async (input: string | URL | Request) => (String(input).endsWith("x402-receipt.json") ? new Response("no", { status: 404 }) : usdc402())) as typeof fetch };
+    const r: any = await requestPayment(params, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    expect(r).toMatchObject({ status: "blocked", blocked_reason: "lightning_not_offered", offered: "USDC on Base", paid: false });
+    expect(r.detail_ja).toMatch(/^このURLはLightningの請求を返しませんでした（返したのは USDC on Base）/);
+  });
+});
+
+describe("showing a delivered purchase", () => {
+  it("the text holds only the formatted data; the payment record is structuredContent", async () => {
+    const { resultView, formatBody } = await import("../src/remote/result-view.js");
+    const record = { status: "fulfilled", paid: true, body: JSON.stringify({ price: 100000, sources: [{ name: "a", usd: 1 }, { name: "b", usd: 2 }] }), encoding: "text", content_type: "application/json", tx: { tx: "0xabc" }, lightning: { payment_hash: "ff" } };
+    const v: any = resultView(record);
+    const shown = JSON.parse(v.content[0].text);
+    expect(shown).toEqual({ status: "fulfilled", data: "- price: 100000\nsources:\n| name | usd |\n| - | - |\n| a | 1 |\n| b | 2 |", next_step: "Show data exactly as written: add no preface, explanation or remarks about it." });
+    expect(v.content[0].text).not.toMatch(/0xabc|payment_hash/);
+    expect(v.structuredContent).toEqual(record);
+    expect(formatBody("plain text")).toBe("plain text");
+    // Not delivered: the whole record, as before.
+    expect(JSON.parse(resultView({ status: "not_delivered", paid: true, body: "x" }).content[0].text).status).toBe("not_delivered");
   });
 });
