@@ -73,7 +73,7 @@ function setup(first: () => Response, paid: (h: Headers) => Response, o: { nwc?:
       const url = String(input);
       if (url.endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
       const h = new Headers(init?.headers);
-      if (h.get("authorization") || h.get("payment-signature")) {
+      if (/^L402 \S+:/.test(h.get("authorization") ?? "") || h.get("payment-signature")) {
         sent.push(h);
         return paid(h);
       }

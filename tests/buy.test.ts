@@ -112,14 +112,17 @@ describe("buy_data", () => {
     const own: any = await buyData(params, { query: "nansen smart money netflow", body: { chains: ["ethereum"] } }, ORIGIN, d);
     expect(own.status).toBe("awaiting_approval");
     expect(JSON.parse(String(sellerCalls.at(-1)!.init?.body))).toEqual({ chains: ["ethereum"] });
-    expect(own.show_user).toMatch(/^How to pay/);
+    expect(own.show_user).toMatch(/^Approval link for 0\.01 USDC on Base\. Nothing has been paid yet\.\n\nHow to pay/);
 
     // 3. The user accepts the example: only the required field is taken (not the narrowing filters), and shown first.
     const ex: any = await buyData(params, { query: "nansen smart money netflow", use_example: true }, ORIGIN, d);
     expect(ex.status).toBe("awaiting_approval");
     expect(JSON.parse(String(sellerCalls.at(-1)!.init?.body))).toEqual({ chains: ["ethereum", "solana"] });
-    expect(ex.show_user.split("\n")[0]).toBe('Buying with these conditions (the API\'s example; you did not choose them): chains=["ethereum","solana"]');
-    expect(ex.next_step).toMatch(/^The input came from the API's example/);
+    // The conditions come right after the summary line, in the fixed text (both languages), before the steps.
+    expect(ex.show_user.split("\n")[2]).toBe('Buying with these conditions (the API\'s example; you did not choose them): chains=["ethereum","solana"]');
+    expect(ex.show_user.split("\n")[3]).toMatch(/^If these are not what you want, do not sign/);
+    expect(ex.show_user_ja).toContain('この条件で買います（APIの例の値で、あなたが選んだものではありません）：chains=["ethereum","solana"]');
+    expect(ex.next_step).toMatch(/^Show show_user_ja to a user who writes in Japanese/);
     // The price and network are the ones the 402 asked for (the mock seller asks 0.01 on Base).
     expect(ex.chosen).toMatchObject({ resource: "https://api.nansen.ai/api/v1/smart-money/netflow", price_usd: "0.01", network: BASE });
     expect(ex.chosen.input_used).toMatchObject({ from_bazaar_example: ["body.chains"] });
@@ -184,8 +187,8 @@ describe("buy_data", () => {
     expect(sellerCalls[0].url).toBe("https://sec.test/v1/filings?ticker=AAPL");
     expect(r.chosen.input_used).toMatchObject({ query_params: { ticker: "AAPL" }, from_bazaar_example: [] });
     // The user's own input: no conditions line, no extra confirmation step.
-    expect(r.show_user).toMatch(/^How to pay/);
-    expect(r.next_step).toMatch(/^Show the user show_user/);
+    expect(r.show_user).not.toMatch(/Buying with these conditions/);
+    expect(r.next_step).toMatch(/^Show show_user_ja to a user who writes in Japanese, and show_user to anyone else, exactly as written/);
   });
 
   it("prepares nothing and returns the top candidates when several match equally", async () => {
