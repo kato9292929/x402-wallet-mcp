@@ -6,7 +6,7 @@ import { resultView } from "./result-view.js";
 import { PaymentError } from "../x402/request.js";
 import { messagePage, approvalPage } from "./page.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
-import { clientOf, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
+import { clientNameOf, clientCountKey, clientNamesKey, clientOf, countClientName, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
 import { ParamError, parseParams, type RemoteParams } from "./params.js";
 import {
   FlowError,
@@ -229,15 +229,15 @@ export async function handleMcp(req: Request): Promise<Response> {
   // Issue a signed MCP session id at initialize (the server keeps no session state): clients send it back on
   // every request, so limits can be counted per connection rather than per IP, which many Claude.ai users
   // share. Ids are limited per IP; over that, no id is issued and the caller is counted by IP.
-  const issue =
-    req.method === "POST" &&
-    !d.client!.bySession &&
-    isInitialize(await req.clone().text()) &&
-    (await takeSession(d.store, d.client!));
+  const body = req.method === "POST" ? await req.clone().text() : "";
+  const init = req.method === "POST" && isInitialize(body);
+  const clientName = init ? clientNameOf(body) : null;
+  if (init) await countClientName(d.store, clientName).catch(() => {});
+  const issue = init && !d.client!.bySession && (await takeSession(d.store, d.client!));
   const res = await handler(req);
   if (!issue || !res.ok) return res;
   const headers = new Headers(res.headers);
-  headers.set("mcp-session-id", newSessionId());
+  headers.set("mcp-session-id", newSessionId(clientName));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -287,8 +287,8 @@ export async function handleApproveAction(req: Request, id: string, action: stri
 /**
  * Share of today's and yesterday's seller-reaching tool calls by the session id they came with: one this
  * server signed (valid), one it did not sign (invalid, e.g. issued before ids were signed) or none, for calls
- * from Anthropic's published ranges (Claude.ai and other Anthropic clients) and from other IPs. Only
- * percentages are shown, no counts, ids or IPs.
+ * from Anthropic's published ranges (Claude.ai and other Anthropic clients) and from other IPs, shown as
+ * percentages; and the number of MCP initialize requests by the clientInfo.name the app sent. No ids or IPs.
  */
 export async function handleSessionStats(): Promise<Response> {
   const d = await deps();
@@ -305,8 +305,11 @@ export async function handleSessionStats(): Promise<Response> {
     const [a, o] = await Promise.all([split(true), split(false)]);
     const [lw, ln] = await Promise.all([n(legacyStatKey(t, true)), n(legacyStatKey(t, false))]);
     const withS = a.valid + o.valid + lw;
+    const names = (await d.store.get<string[]>(clientNamesKey(t))) ?? [];
+    const clients = Object.fromEntries(await Promise.all(names.map(async (nm) => [nm, await n(clientCountKey(t, nm))] as const)));
     out.push({
       date: new Date(t).toISOString().slice(0, 10),
+      initialize_by_client_name: clients,
       with_session_pct: pct(withS, a.total + o.total + lw + ln),
       from_anthropic: a.out,
       from_other_ips: o.out,

@@ -32,7 +32,7 @@ import {
   type NetRefusal,
 } from "../safe/netfail.js";
 import { offerChangedDetail } from "../x402/explain.js";
-import { APPROVAL_NEXT_STEP, RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, approvalMessages } from "../notice.js";
+import { APPROVAL_NEXT_STEP, RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, agentName, approvalMessages } from "../notice.js";
 import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { chainReader, checkSmartWalletSignature, type ChainReader } from "./smart-signature.js";
 import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
@@ -93,6 +93,8 @@ export interface PendingRecord {
   createdAt: number;
   expiresAt: number;
   state: "pending" | "signing";
+  /** clientInfo.name of the app that asked (from the MCP session), for naming it on the page. */
+  clientName?: string | null;
 }
 
 interface BuildRecord {
@@ -306,6 +308,7 @@ export async function requestPayment(
     symbol,
     createdAt: now,
     expiresAt: now + PENDING_TTL_S * 1000,
+    clientName: deps.client?.clientName ?? null,
     state: "pending",
   };
   await deps.store.set(K.pending(rec.id), rec, PENDING_TTL_S);
@@ -340,7 +343,7 @@ export async function requestPayment(
         ...(lightning
           ? {
               routing_fee: `added by the wallet on top of the price; up to ${configFor(params).perCallMaxFeeSats} sats are counted against the daily limit`,
-              daily_limit: "Lightning has no payer address, so its 24-hour limit is counted per connection to Claude, not per wallet",
+              daily_limit: `Lightning has no payer address, so its 24-hour limit is counted per connection to ${agentName(rec.clientName).en}, not per wallet`,
             }
           : {}),
       },
@@ -360,6 +363,7 @@ export async function requestPayment(
           permit2: sel.assetInfo.transfer === "permit2",
           crossmint,
           conditions: opts.conditions,
+          agent: agentName(rec.clientName),
         });
         return { show_user: msgs.en, show_user_ja: msgs.ja };
       })(),
@@ -535,7 +539,7 @@ async function pendingFor(id: string, token: string | null, deps: FlowDeps): Pro
   const p = await deps.store.get<PendingRecord>(K.pending(id));
   if (!p || p.token !== token) {
     const r = await deps.store.get<Record<string, unknown>>(K.result(id));
-    throw new FlowError(r ? "This payment has already been handled." : "This approval link has expired (5 minutes). Ask Claude again.", 410);
+    throw new FlowError(r ? "This payment has already been handled." : "This approval link has expired (5 minutes). Ask your AI agent again.", 410);
   }
   return p;
 }
@@ -696,7 +700,7 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
   const prep = await requester.prepare(rec.input);
   if (prep.kind === "result") {
     await finishWith(rec, prep.result, deps);
-    throw new FlowError("Stopped by a check before paying. Nothing was paid. Go back to Claude to see why.", 409);
+    throw new FlowError("Stopped by a check before paying. Nothing was paid. Go back to your AI agent to see why.", 409);
   }
   const sel = prep.selected;
   const offer_changed = (["network", "amount", "payTo", "asset"] as const)

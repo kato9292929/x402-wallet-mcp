@@ -260,6 +260,41 @@ describe("showing a delivered purchase", () => {
     expect(v.content[0].text).not.toMatch(/0xabc|payment_hash/);
     expect(v.structuredContent).toEqual(record);
     expect(formatBody("plain text")).toBe("plain text");
+    // BitTuitive btc_intuitive: its published sample response (llms.txt), nested objects spread out by name.
+    const bittuitive = {"status":"success","endpoint":"btc_intuitive","data":{"pair":"BTC/USD","currency":"USD","price":61475.89,"price_usd":61475.89,"price_eur":55960.12,"change_24h_pct":-0.84,"bitscore":{"scope":"price","level":"medium","score":72},"bittuition":{"status":"insufficient_contributors","n":0,"horizon":"7d"},"sources_used":2,"sources_total":2,"spread_pct":0.031,"disputed":false,"sources":[{"label":"A","value":61485.5,"age_s":21.0,"role":"price"},{"label":"B","value":61466.28,"age_s":74.0,"role":"price"}],"as_of":"2026-11-27T03:41:30Z","age_s":74.0},"metadata":{"cost_sats":5},"disclaimer":"Not investment advice. https://api.bittuitive.ai/terms"};
+    expect(formatBody(JSON.stringify(bittuitive)).split("\n")).toEqual([
+      "- status: success",
+      "- endpoint: btc_intuitive",
+      "- data.pair: BTC/USD",
+      "- data.currency: USD",
+      "- data.price: 61475.89",
+      "- data.price_usd: 61475.89",
+      "- data.price_eur: 55960.12",
+      "- data.change_24h_pct: -0.84",
+      "- data.bitscore.scope: price",
+      "- data.bitscore.level: medium",
+      "- data.bitscore.score: 72",
+      "- data.bittuition.status: insufficient_contributors",
+      "- data.bittuition.n: 0",
+      "- data.bittuition.horizon: 7d",
+      "- data.sources_used: 2",
+      "- data.sources_total: 2",
+      "- data.spread_pct: 0.031",
+      "- data.disputed: false",
+      "data.sources:",
+      "| label | value | age_s | role |",
+      "| - | - | - | - |",
+      "| A | 61485.5 | 21 | price |",
+      "| B | 61466.28 | 74 | price |",
+      "- data.as_of: 2026-11-27T03:41:30Z",
+      "- data.age_s: 74",
+      "- metadata.cost_sats: 5",
+      "- disclaimer: Not investment advice. https://api.bittuitive.ai/terms",
+    ]);
+    // Very deep objects stop being spread out and are shown as JSON.
+    let deep: any = { v: 1 };
+    for (let i = 0; i < 10; i++) deep = { k: deep };
+    expect(formatBody(JSON.stringify(deep))).toMatch(/^- k\.k\.k\.k\.k\.k: \{"k":/);
     // Not delivered: the whole record, as before.
     expect(JSON.parse(resultView({ status: "not_delivered", paid: true, body: "x" }).content[0].text).status).toBe("not_delivered");
   });

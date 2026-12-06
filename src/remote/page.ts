@@ -2,6 +2,7 @@ import qrcode from "qrcode-generator";
 import { BASE_SEPOLIA, CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink, type PendingRecord } from "./payments.js";
+import { agentName } from "../notice.js";
 
 // Pinned with Subresource Integrity: the page needs web3.js only to hand Phantom a transaction object.
 const SOLANA_WEB3 = {
@@ -43,6 +44,7 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
   const family = chain.family;
   const chainId = family === "evm" ? Number(rec.network.split(":")[1]) : null;
   const pageUrl = `${origin}/approve/${rec.id}?t=${rec.token}`;
+  const agent = agentName(rec.clientName);
   const d = {
     id: rec.id,
     token: rec.token,
@@ -59,6 +61,7 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     phantom: family === "solana" ? phantomBrowseLink(pageUrl, origin) : null,
     bitcoinConnect: family === "lightning" ? BITCOIN_CONNECT : null,
     crossmint: crossmintFor(rec.network),
+    agent: agent.en,
   };
   const json = JSON.stringify(d).replace(/</g, "\\u003c");
   return `<!doctype html>
@@ -80,7 +83,7 @@ background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#f
 <main class="card">
 <div class="brand">AgentPay402</div>
 <div class="site"><span class="host" id="host"></span></div>
-<p class="lead">Claude wants to pay for this API</p>
+<p class="lead">${esc(agent.enStart)} wants to pay for this API</p>
 <div class="amount"><b id="amount"></b><span id="chain"></span></div>
 <dl class="rows">
 <div class="r"><dt>Pay to</dt><dd id="to"></dd></div>
@@ -131,6 +134,7 @@ ${
 ${family === "solana" ? `<script src="${SOLANA_WEB3.src}" integrity="${SOLANA_WEB3.integrity}" crossorigin="anonymous"></script>` : ""}
 <script>
 const d = ${json};
+const AGENT = d.agent;
 const $ = (id) => document.getElementById(id);
 const short = (a) => (a && a.length > 16 ? a.slice(0, 6) + "…" + a.slice(-6) : a || "unknown");
 const setFull = (id, text, full) => { $(id).textContent = text; if (full) $(id).title = full; };
@@ -265,8 +269,8 @@ async function sendPreimage(req, preimage) {
   $("lnsend").disabled = true;
   msg("Paid. Getting the data…");
   const r = await post("sign", { signature: preimage });
-  if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
-  else finish("Paid, but the seller did not deliver (" + r.status + "). Lightning has no refund; the proof of payment is kept. Go back to Claude and say you approved.", "err");
+  if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to " + AGENT + " and say you approved.");
+  else finish("Paid, but the seller did not deliver (" + r.status + "). Lightning has no refund; the proof of payment is kept. Go back to " + AGENT + " and say you approved.", "err");
 }
 async function payLightning() {
   msg("Preparing the invoice…");
@@ -274,7 +278,7 @@ async function payLightning() {
   $("ln").hidden = false;
   $("lninvoice").value = req.invoice;
   $("lnopen").href = "lightning:" + req.invoice;
-  $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to Claude, not per wallet. Lightning payments cannot be refunded.";
+  $("lnfee").textContent = "Routing fees follow your wallet's settings and are added on top; up to " + req.maxFeeSats + " sats are counted against your daily limit, which for Lightning is kept per connection to " + AGENT + ", not per wallet. Lightning payments cannot be refunded.";
   $("lnsend").onclick = () => sendPreimage(req, $("lnpreimage").value).catch((e) => { lnSent = false; $("lnsend").disabled = false; msg(e.message, "err"); });
   // The confirmed way only: pay in a wallet app on this device, then paste the preimage. (Connecting an NWC / WebLN
   // wallet is not offered until it has been confirmed with a real payment.)
@@ -282,7 +286,7 @@ async function payLightning() {
   msg("Pay with the button above, then paste the preimage.");
 }
 $("reject").onclick = async () => {
-  try { await post("reject"); finish("Rejected. Nothing was paid. Go back to Claude.", ""); }
+  try { await post("reject"); finish("Rejected. Nothing was paid. Go back to " + AGENT + ".", ""); }
   catch (e) { msg(e.message, "err"); }
 };
 // Crossmint (staging, Base Sepolia): log in with an emailed code, use the user's own wallet (passkey or email-code
@@ -375,8 +379,8 @@ $("cmstart").onclick = async () => {
     if (!signature) throw new Error("Crossmint returned no signature. Nothing was paid.");
     msg("Paying…");
     const r = await post("sign", { signature, setupTx });
-    if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
-    else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + ". Go back to Claude and say you approved.", r.paid === false ? "" : "err");
+    if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to " + AGENT + " and say you approved.");
+    else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + ". Go back to " + AGENT + " and say you approved.", r.paid === false ? "" : "err");
   } catch (e) {
     $("cmstart").disabled = $("approve").disabled = false;
     msg("Not signed: " + (e && e.message ? e.message : e), "err");
@@ -400,10 +404,10 @@ $("approve").onclick = async () => {
     const signed = await sign(req);
     msg("Paying…");
     const r = await post("sign", signed);
-    if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to Claude and say you approved.");
-    else if (r.status === "unconfirmed") finish("Sent, but whether the payment landed could not be confirmed yet, so it is not shown as paid. Go back to Claude and say you approved: it is checked again there.", "");
-    else if (r.status === "processing") finish("Sent. The seller has not answered yet, so the result will be checked later. Go back to Claude and say you approved.", "");
-    else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + (r.wallet_changes ? " · " + r.wallet_changes : "") + ". Go back to Claude and say you approved.", r.paid === false ? "" : "err");
+    if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to " + AGENT + " and say you approved.");
+    else if (r.status === "unconfirmed") finish("Sent, but whether the payment landed could not be confirmed yet, so it is not shown as paid. Go back to " + AGENT + " and say you approved: it is checked again there.", "");
+    else if (r.status === "processing") finish("Sent. The seller has not answered yet, so the result will be checked later. Go back to " + AGENT + " and say you approved.", "");
+    else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + (r.wallet_changes ? " · " + r.wallet_changes : "") + ". Go back to " + AGENT + " and say you approved.", r.paid === false ? "" : "err");
   } catch (e) {
     $("approve").disabled = false;
     msg("Not signed: " + (e && e.message ? e.message : e), "err");

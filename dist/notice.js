@@ -6,16 +6,29 @@ export const TERMS_URL = "https://agentpay.x402jp.com/terms";
 export const PRIVACY_URL = "https://agentpay.x402jp.com/privacy";
 /** How long a payment's result is kept for get_x402_result (remote server). */
 export const RESULT_KEPT_MINUTES = 30;
-export const NOTICE = [
-    "Notice",
-    "- The payment and the data are between you and the API provider (seller). AgentPay402 provides the interface only and is not a party to the transaction.",
-    "- AgentPay402 never holds your funds or your keys. Payments go directly from your wallet to the seller on chain.",
-    "- Alpha version: features and supported wallets may change.",
-    `Terms: ${TERMS_URL}`,
-    `Privacy: ${PRIVACY_URL}`,
-].join("\n");
+/**
+ * The app the user talks to, by the clientInfo.name it sent at MCP initialize. Only names seen from that app in
+ * production are listed; any other (or none) is shown as "your AI agent".
+ */
+export const KNOWN_AGENTS = {};
+export function agentName(clientName) {
+    const k = clientName ? KNOWN_AGENTS[clientName] : undefined;
+    return k ? { en: k.en, enStart: k.en, ja: k.ja } : { en: "your AI agent", enStart: "Your AI agent", ja: "AIエージェント" };
+}
+/** The notice under every approval. Lightning payments are not recorded on a chain, so they say so. */
+export function notice(lightning = false) {
+    return [
+        "Notice",
+        "- The payment and the data are between you and the API provider (seller). AgentPay402 provides the interface only and is not a party to the transaction.",
+        `- AgentPay402 never holds your funds or your keys. Payments go directly from your wallet to the seller ${lightning ? "over the Lightning Network" : "on chain"}.`,
+        "- Alpha version: features and supported wallets may change.",
+        `Terms: ${TERMS_URL}`,
+        `Privacy: ${PRIVACY_URL}`,
+    ].join("\n");
+}
+export const NOTICE = notice(false);
 /** Shown with an approval link: how to pay, then the notice. Solana adds the phone link. */
-export function showUserForApproval(family, pay = {}) {
+export function showUserForApproval(family, pay = {}, agent = agentName()) {
     return [
         "How to pay",
         `1. Open the approval link and check the amount${pay.asset && pay.chain ? ` (in ${pay.asset} on ${pay.chain})` : ""}, the API and the address you pay to.`,
@@ -25,7 +38,7 @@ export function showUserForApproval(family, pay = {}) {
         ...(family === "lightning"
             ? [
                 "   Your wallet adds a routing fee on top of the price. Lightning payments cannot be refunded: if the data does not arrive, the preimage is your proof of payment.",
-                "   Lightning has no payer address, so its 24-hour limit is counted per connection to Claude, not per wallet.",
+                `   Lightning has no payer address, so its 24-hour limit is counted per connection to ${agent.en}, not per wallet.`,
             ]
             : []),
         ...(pay.permit2
@@ -46,21 +59,24 @@ export function showUserForApproval(family, pay = {}) {
                 "   first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys.",
             ]
             : []),
-        '3. Come back here and say "approved". Claude then fetches the result and shows you the data.',
+        `3. Come back here and say "approved". ${agent.enStart} then fetches the result and shows you the data.`,
         `   The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so come back soon.`,
         "The link expires in 5 minutes. If your wallet warns that the request could not be simulated, cancel: nothing is paid.",
         "",
-        NOTICE,
+        notice(family === "lightning"),
     ].join("\n");
 }
-export const NOTICE_JA = [
-    "ご注意",
-    "- 支払いとデータのやり取りは、あなたとAPIの提供者（seller）の間のものです。AgentPay402は仕組みを提供するだけで、取引の当事者ではありません。",
-    "- AgentPay402は、あなたの資金も鍵も預かりません。支払いは、あなたのウォレットからsellerへ直接チェーン上で送られます。",
-    "- アルファ版のため、機能や対応ウォレットは変わることがあります。",
-    `利用規約：${TERMS_URL}`,
-    `プライバシーポリシー：${PRIVACY_URL}`,
-].join("\n");
+export function noticeJa(lightning = false) {
+    return [
+        "ご注意",
+        "- 支払いとデータのやり取りは、あなたとAPIの提供者（seller）の間のものです。AgentPay402は仕組みを提供するだけで、取引の当事者ではありません。",
+        `- AgentPay402は、あなたの資金も鍵も預かりません。支払いは、あなたのウォレットからsellerへ、${lightning ? "Lightning Networkで直接送られます" : "直接チェーン上で送られます"}。`,
+        "- アルファ版のため、機能や対応ウォレットは変わることがあります。",
+        `利用規約：${TERMS_URL}`,
+        `プライバシーポリシー：${PRIVACY_URL}`,
+    ].join("\n");
+}
+export const NOTICE_JA = noticeJa(false);
 /**
  * The complete text shown with an approval link, written by the server in English and Japanese so it reads the same
  * every time: a one-line summary, the conditions taken from an example (if any), the steps with the link in step 1,
@@ -68,19 +84,20 @@ export const NOTICE_JA = [
  */
 export function approvalMessages(t) {
     const ln = t.family === "lightning";
-    const en = showUserForApproval(t.family, { asset: t.asset, chain: t.chain, jpy: t.jpy, permit2: t.permit2, crossmint: t.crossmint })
+    const agent = t.agent ?? agentName();
+    const en = showUserForApproval(t.family, { asset: t.asset, chain: t.chain, jpy: t.jpy, permit2: t.permit2, crossmint: t.crossmint }, agent)
         .replace(/^1\. Open the approval link and check/m, `1. Open the approval link: ${t.approveUrl}\n   Check`)
         .replace("   On a phone, open the Phantom app link instead, to sign in the Phantom app.", t.phantomUrl ? `   On a phone, open this link instead to sign in the Phantom app: ${t.phantomUrl}` : "   On a phone, open the link in the Phantom app.");
     const head = (s) => s;
     const enOut = [
         head(`Approval link for ${t.price} on ${t.chain}. Nothing has been paid yet.`),
-        ...(t.conditions ? ["", t.conditions.en, "If these are not what you want, do not sign: tell Claude what you want instead."] : []),
+        ...(t.conditions ? ["", t.conditions.en, `If these are not what you want, do not sign: tell ${agent.en} what you want instead.`] : []),
         "",
         en,
     ].join("\n");
     const ja = [
         `${t.price}（${t.chain}）を払う承認リンクです。まだ何も決済されていません。`,
-        ...(t.conditions ? ["", t.conditions.ja, "この条件でよくなければ署名せず、Claudeに条件を伝えてください。"] : []),
+        ...(t.conditions ? ["", t.conditions.ja, `この条件でよくなければ署名せず、${agent.ja}に条件を伝えてください。`] : []),
         "",
         "払い方",
         `1. 承認リンクを開く：${t.approveUrl}`,
@@ -91,7 +108,7 @@ export function approvalMessages(t) {
         ...(ln
             ? [
                 "   ルーティング手数料は価格に上乗せされます。Lightningの支払いは返金できません。データが届かなかった場合は、preimageが支払いの証拠です。",
-                "   Lightningには払う側のアドレスがないため、24時間の上限は、ウォレットごとではなくClaudeとの接続ごとに数えます。",
+                `   Lightningには払う側のアドレスがないため、24時間の上限は、ウォレットごとではなく${agent.ja}との接続ごとに数えます。`,
             ]
             : []),
         ...(t.permit2
@@ -105,11 +122,11 @@ export function approvalMessages(t) {
                 "   表示されたウォレットのアドレスに、https://faucet.circle.com からBase SepoliaのテストUSDCを送ってください。テスト用で、Base Sepoliaだけです。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはありません。",
             ]
             : []),
-        "3. ここに戻って「承認した」と送ってください。Claudeが結果を取ってきて、データを表示します。",
+        `3. ここに戻って「承認した」と送ってください。${agent.ja}が結果を取ってきて、データを表示します。`,
         `   結果は${RESULT_KEPT_MINUTES}分しか残らないので、早めに戻ってきてください。`,
         "リンクは5分で切れます。ウォレットが「シミュレーションできない」と警告したら、キャンセルしてください。何も支払われません。",
         "",
-        NOTICE_JA,
+        noticeJa(ln),
     ].join("\n");
     return { en: enOut, ja };
 }
