@@ -75,6 +75,7 @@ background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#f
 #lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
+#msg.paid{font-weight:600;font-size:16px;background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
 </style></head><body>
 <main class="card">
 <div class="brand">AgentPay402</div>
@@ -144,7 +145,44 @@ $("testnet").hidden = !d.testnet;
 const sol = (window.phantom && window.phantom.solana) || window.solana;
 if (d.phantom) { $("applink").href = d.phantom; $("applink").hidden = false; }
 const msg = (t, cls = "") => { $("msg").textContent = t; $("msg").className = cls; };
-const finish = (t, cls = "ok") => { msg(t, cls); $("approve").disabled = $("reject").disabled = true; };
+const finish = (t, cls = "ok") => {
+  msg(t, cls);
+  $("approve").disabled = $("reject").disabled = true;
+  if (cls === "ok") celebrate();
+};
+// Paid: the message in the rainbow, a short burst of confetti (none when the device asks for reduced motion).
+function celebrate() {
+  $("msg").classList.add("paid");
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const c = document.createElement("canvas");
+  c.setAttribute("aria-hidden", "true");
+  Object.assign(c.style, { position: "fixed", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: "50" });
+  document.body.appendChild(c);
+  const dpr = window.devicePixelRatio || 1;
+  const W = (c.width = innerWidth * dpr), H = (c.height = innerHeight * dpr);
+  const g = c.getContext("2d");
+  const colors = ["#ff6a5c", "#ffb347", "#ffe46b", "#7cf2a0", "#6fe3ff", "#8fa8ff", "#c29bff"];
+  const bits = [];
+  for (const side of [0, 1]) {
+    for (let i = 0; i < 90; i++) {
+      // From both lower corners, upwards and towards the middle.
+      const a = 0.35 + Math.random() * 0.55;
+      const v = (9 + Math.random() * 9) * dpr;
+      bits.push({ x: side ? W : 0, y: H * 0.75, vx: (side ? -1 : 1) * Math.cos(a) * v, vy: -Math.sin(a) * v * 1.6, s: (5 + Math.random() * 6) * dpr, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, col: colors[(Math.random() * colors.length) | 0] });
+    }
+  }
+  const t0 = performance.now();
+  (function frame(now) {
+    const t = now - t0;
+    g.clearRect(0, 0, W, H);
+    for (const b of bits) {
+      b.vy += 0.35 * dpr; b.vx *= 0.99; b.vy *= 0.99; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.globalAlpha = Math.max(0, 1 - t / 2600);
+      g.fillStyle = b.col; g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); g.restore();
+    }
+    if (t < 2600) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+}
 async function post(action, body = {}) {
   const r = await fetch("/api/approve/" + d.id + "/" + action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ t: d.token, ...body }) });
   const j = await r.json().catch(() => ({}));
