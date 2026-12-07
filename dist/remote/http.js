@@ -92,7 +92,7 @@ async function registerTools(server, params, origin, d) {
         title: "Buy data from a paid API (approval link)",
         description: "Use when the user wants data from a paid API and names the provider or the kind of data (e.g. \"nansen smart money netflow\", " +
             "\"btc price\", \"sec filings aapl\", \"japan food inflation index\"). Pass the input from the user's request in body / query_params / " +
-            "path_params (the token, ticker, address, chain or period they named). When the user asks to pay in JPYC or USDT, set asset. In one call it searches the Bazaar, picks the best-matching endpoint this connection can pay within the " +
+            "path_params (the token, ticker, address, chain or period they named). When the user asks to pay in JPYC or USDT, set asset. In one call it searches the Bazaar and the catalogs x402jp.com's products publish (each candidate says its source), picks the best-matching endpoint this connection can pay within the " +
             "per-payment limit (and max_price_usd), skipping sellers whose latest Seller Probe purchase failed or was refused, runs every " +
             "pre-payment check of request_x402_payment and returns the same approval link and show_user, with which endpoint was chosen, its " +
             "price and the input used (chosen). If the endpoint requires input the request does not give, it prepares nothing and returns " +
