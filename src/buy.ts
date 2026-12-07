@@ -1,6 +1,6 @@
 /**
  * buy_data: from a short description of the data ("nansen smart money netflow") to an approval link in
- * one call. Searches the Bazaar, picks the best-matching endpoint this wallet can pay, then runs the normal
+ * one call. Searches the Bazaar (and our products' published catalogs, catalog.ts), picks the best-matching endpoint this wallet can pay, then runs the normal
  * pre-payment checks. Input the endpoint requires is never filled silently: when the user's request does not
  * give it, nothing is prepared and the fields are returned for Claude to fill from the user's words (or the
  * Bazaar's example, only if the user accepts it). When the best match is not clear, the top candidates are
@@ -8,6 +8,7 @@
  */
 import { bazaarAccepts, searchBazaar, type BazaarItem } from "./bazaar.js";
 import { formatAssetAmount, formatMicros, type Currency } from "./chains.js";
+import { ownCatalog } from "./catalog.js";
 import { OWN_RESOURCES } from "./own.js";
 import type { ProbeLookup } from "./safe/probe.js";
 import type { Requirement } from "./x402/parse.js";
@@ -29,7 +30,7 @@ export interface BuyDataArgs {
 }
 
 const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "in", "on", "with", "data", "api", "get", "buy", "x402", "me", "my", "latest", "please"]);
-const ALIASES: Record<string, string[]> = { btc: ["bitcoin"], bitcoin: ["btc"], eth: ["ethereum"], ethereum: ["eth"], sol: ["solana"], solana: ["sol"], sec: ["edgar"] };
+const ALIASES: Record<string, string[]> = { btc: ["bitcoin"], bitcoin: ["btc"], eth: ["ethereum"], ethereum: ["eth"], sol: ["solana"], solana: ["sol"], sec: ["edgar"], disclosure: ["filing"], disclosures: ["filing"] };
 
 /** Common Japanese words for kinds of data, read as English keywords (the Bazaar's descriptions are in English). */
 const JA: [string, string[]][] = [
@@ -78,7 +79,17 @@ export function searchText(q: string): string {
   return t.length ? t.join(" ") : q;
 }
 
-const itemText = (item: BazaarItem) => `${item.resource} ${item.serviceName ?? ""} ${String(item.description ?? "").slice(0, 400)}`.toLowerCase();
+/** Japanese terms in descriptions, read as English too (EDINET's report names are often left in Japanese). */
+const ITEM_JA: [string, string][] = [
+  ["大量保有報告書", "large shareholding report"],
+  ["有価証券報告書", "annual securities report"],
+];
+
+const itemText = (item: BazaarItem) => {
+  const d = String(item.description ?? "").slice(0, 400);
+  const readings = ITEM_JA.filter(([ja]) => d.includes(ja)).map(([, en]) => en);
+  return `${item.resource} ${item.serviceName ?? ""} ${d} ${readings.join(" ")}`.toLowerCase();
+};
 const mentions = (text: string, t: string) => text.includes(t) || (ALIASES[t] ?? []).some((a) => text.includes(a));
 
 /** How many of the query's words (or their aliases) the endpoint's URL, name or description contains. */
@@ -143,6 +154,10 @@ export interface Candidate {
   probeScore?: number;
   /** A payment to this seller went through before (through AgentPay402). */
   succeeded?: boolean;
+  /** Where the endpoint was found: the Bazaar, our own products' published catalogs (x402jp), or the list in own.ts. */
+  source: "bazaar" | "x402jp" | "agentpay402";
+  /** The endpoint takes as many path parameters as the request gave (path_params), when it gave any. */
+  fitsInput?: boolean;
 }
 
 export interface NeededInput {
@@ -174,17 +189,31 @@ export async function findCandidates(
   caps: Record<Currency, bigint>,
   fetchImpl?: typeof fetch,
 ): Promise<Candidate[]> {
-  const found = await searchBazaar(searchText(args.query), fetchImpl);
-  // Our own endpoints (some are not in the Bazaar, e.g. ones with a path parameter), after the Bazaar's.
+  const [searched, catalog] = await Promise.all([searchBazaar(searchText(args.query), fetchImpl), ownCatalog(fetchImpl)]);
   const tokens = queryTokens(args.query);
-  // Endpoints the Bazaar does not list (ours, and others we know) only when the request is clearly about them: it
-  // names their asset, or matches at least two of their words.
-  const own = OWN_RESOURCES.filter(
-    (o) =>
-      !found.some((f) => f.resource === o.resource) &&
-      ((tokens.includes("jpyc") && String(o.resource).includes("jpyc.")) || matchScore(tokens, o) >= 2),
-  );
-  const items = [...found, ...own];
+  const jpycNamed = tokens.includes("jpyc") || args.asset?.toUpperCase() === "JPYC";
+  // The JPYC gateway's JIN endpoints sell the same data as jin.x402jp.com (USDC): offered only when JPYC is named,
+  // as a seller's USDC option goes before its JPYC one.
+  const mirror = (i: BazaarItem) => !jpycNamed && /^https:\/\/jpyc\.x402jp\.com\//.test(i.resource) && JPYC_MIRRORS.some((m) => new URL(i.resource).pathname === m);
+  const found = searched.filter((f) => !mirror(f));
+  const source = new Map<BazaarItem, Candidate["source"]>(found.map((f) => [f, "bazaar"]));
+  // Endpoints the Bazaar does not list (our products' catalogs, then the list in own.ts) are matched with the same
+  // words, after the Bazaar's results. The Bazaar only returns results for the query; these are all of them, so they
+  // are offered only when the request is clearly about them: it matches at least two of their words (or, for the
+  // JPYC gateway, names JPYC).
+  const listed = new Set(found.map((f) => f.resource));
+  const others: BazaarItem[] = [];
+  for (const [o, from] of [...catalog.map((c) => [c, "x402jp"] as const), ...OWN_RESOURCES.map((o) => [o, ownSource(o)] as const)]) {
+    if (listed.has(o.resource)) continue;
+    const gateway = new URL(o.resource).hostname === "jpyc.x402jp.com";
+    if (mirror(o)) continue;
+    if (!((gateway && jpycNamed) || matchScore(tokens, o) >= 2)) continue;
+    listed.add(o.resource);
+    source.set(o, from);
+    others.push(o);
+  }
+  const items = [...found, ...others];
+  const given = Object.keys(args.path_params ?? {}).length;
   const asset = args.asset?.toUpperCase();
   const out: Candidate[] = [];
   items.forEach((item, rank) => {
@@ -210,10 +239,19 @@ export async function findCandidates(
       );
     if (!payable.length) return;
     const calls30d = Number((item.quality as { l30DaysTotalCalls?: number } | undefined)?.l30DaysTotalCalls ?? 0) || 0;
-    out.push({ item, score: matchScore(tokens, item), rank, cheapest: payable[0], calls30d });
+    const fitsInput = given ? names.length === given : undefined;
+    out.push({ item, score: matchScore(tokens, item), rank, cheapest: payable[0], calls30d, source: source.get(item) ?? "bazaar", fitsInput });
   });
-  return out.sort((a, b) => b.score - a.score || a.rank - b.rank);
+  return out.sort((a, b) => b.score - a.score || byInput(a, b) || a.rank - b.rank);
 }
+
+/** JPYC gateway paths whose data jin.x402jp.com also sells in USDC. */
+const JPYC_MIRRORS = ["/jin/series", "/jin/movers"];
+
+const ownSource = (o: BazaarItem): Candidate["source"] => (new URL(o.resource).hostname.endsWith(".x402jp.com") ? "x402jp" : "agentpay402");
+
+/** An endpoint that takes the path parameters the request gave goes before one that does not. */
+const byInput = (a: Candidate, b: Candidate) => Number(!!b.fitsInput) - Number(!!a.fitsInput);
 
 
 /** Seller Probe outcomes that rule a seller out: its latest paid purchase failed or was refused. */
@@ -221,6 +259,7 @@ export const BAD_PROBE = new Set(["not_delivered", "request_rejected", "failed",
 
 /** Order among equally good matches: paid through AgentPay402 before, then calls in the last 30 days, then Probe score. */
 const byRecord = (a: Candidate, b: Candidate) =>
+  byInput(a, b) ||
   Number(!!b.succeeded) - Number(!!a.succeeded) || b.calls30d - a.calls30d || (b.probeScore ?? -1) - (a.probeScore ?? -1);
 
 /**
@@ -307,8 +346,17 @@ export function requestFor(c: Candidate, args: BuyDataArgs): Choice {
   const qp: Record<string, string> = { ...(args.query_params ?? {}) };
   // Path parameters: from path_params (or a query_params entry of the same name), else asked for like other input.
   const pathValues: Record<string, string> = {};
+  const names = Object.keys(spec.pathProps);
   for (const k of Object.keys(spec.pathProps)) {
-    const given = args.path_params?.[k] ?? qp[k] ?? (k === "ticker" ? /(?:^|[^0-9])([0-9]{4})(?:[^0-9]|$)/.exec(args.query)?.[1] : undefined);
+    // One path parameter and one value given under another name (e.g. {"ticker": "7203"} for {code}): that value.
+    const only = names.length === 1 && Object.keys(args.path_params ?? {}).length === 1 ? Object.values(args.path_params!)[0] : undefined;
+    const given =
+      args.path_params?.[k] ??
+      qp[k] ??
+      only ??
+      (k === "ticker" ? /(?:^|[^0-9])([0-9]{4})(?:[^0-9]|$)/.exec(args.query)?.[1] : undefined) ??
+      // A TSE securities code: four characters, digits with an optional final letter (7203, 130A).
+      (k === "code" ? /(?:^|[^0-9A-Za-z])([0-9]{3}[0-9A-Z])(?:[^0-9A-Za-z]|$)/.exec(args.query)?.[1] : undefined);
     delete qp[k];
     if (given !== undefined) {
       pathValues[k] = String(given);
@@ -385,5 +433,6 @@ export function describeCandidate(c: Candidate) {
     seller_probe: c.probe,
     probe_score: c.probeScore,
     paid_before: c.succeeded || undefined,
+    source: c.source,
   };
 }
