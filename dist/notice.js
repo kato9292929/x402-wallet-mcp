@@ -90,12 +90,14 @@ export function approvalMessages(t) {
         .replace("   On a phone, open the Phantom app link instead, to sign in the Phantom app.", t.phantomUrl ? `   On a phone, open this link instead to sign in the Phantom app: ${t.phantomUrl}` : "   On a phone, open the link in the Phantom app.");
     const head = (s) => s;
     const enOut = [
+        ...(t.company ? [t.company.en] : []),
         head(`Approval link for ${t.price} on ${t.chain}. Nothing has been paid yet.`),
         ...(t.conditions ? ["", t.conditions.en, `If these are not what you want, do not sign: tell ${agent.en} what you want instead.`] : []),
         "",
         en,
     ].join("\n");
     const ja = [
+        ...(t.company ? [t.company.ja] : []),
         `${t.price}（${t.chain}）を払う承認リンクです。まだ何も決済されていません。`,
         ...(t.conditions ? ["", t.conditions.ja, `この条件でよくなければ署名せず、${agent.ja}に条件を伝えてください。`] : []),
         "",

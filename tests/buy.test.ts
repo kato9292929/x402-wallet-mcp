@@ -26,7 +26,7 @@ function deps(items: unknown[], probe: (url: string) => Promise<any> = async () 
     if (url.includes("/x402/discovery/search")) return new Response(JSON.stringify({ resources: items }), { headers: { "content-type": "application/json" } });
     if (url.endsWith("/.well-known/x402-receipt.json")) return new Response("no", { status: 404 });
     // Our products' catalogs (catalog.ts) do not answer here: these tests are about the Bazaar's results.
-    if (url.endsWith("/.well-known/x402.json") || url.endsWith("/openapi.json")) return new Response("no", { status: 404 });
+    if (url.endsWith("/.well-known/x402.json") || url.endsWith("/openapi.json") || url.includes("/api/edinet/search")) return new Response("no", { status: 404 });
     sellerCalls.push({ url, init });
     return res402([exactReq("10000", BASE)]);
   }) as unknown as typeof fetch;

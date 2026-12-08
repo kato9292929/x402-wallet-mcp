@@ -40,7 +40,14 @@ const JA: [string, string[]][] = [
   ["相場", ["price"]],
   ["提出書類", ["filing", "filings"]],
   ["開示", ["filing"]],
-  ["決算", ["earnings"]],
+  ["決算", ["earnings", "financial"]],
+  ["財務諸表", ["financial", "statements"]],
+  ["有価証券報告書", ["annual", "report"]],
+  ["臨時報告書", ["extraordinary", "report"]],
+  ["大量保有", ["large", "shareholding"]],
+  ["大株主", ["large", "shareholders"]],
+  ["公開買付", ["tender", "offer"]],
+  ["自社株買い", ["buyback"]],
   ["天気", ["weather"]],
   ["天候", ["weather"]],
   ["ニュース", ["news"]],
@@ -188,9 +195,12 @@ export async function findCandidates(
   networks: string[],
   caps: Record<Currency, bigint>,
   fetchImpl?: typeof fetch,
+  /** Words the request means without saying them (e.g. "japan" when it names a company listed in Japan). */
+  hints: string[] = [],
 ): Promise<Candidate[]> {
-  const [searched, catalog] = await Promise.all([searchBazaar(searchText(args.query), fetchImpl), ownCatalog(fetchImpl)]);
-  const tokens = queryTokens(args.query);
+  const text = [searchText(args.query), ...hints.filter((h) => !queryTokens(args.query).includes(h))].join(" ");
+  const [searched, catalog] = await Promise.all([searchBazaar(text, fetchImpl), ownCatalog(fetchImpl)]);
+  const tokens = [...new Set([...queryTokens(args.query), ...hints])];
   const jpycNamed = tokens.includes("jpyc") || args.asset?.toUpperCase() === "JPYC";
   // The JPYC gateway's JIN endpoints sell the same data as jin.x402jp.com (USDC): offered only when JPYC is named,
   // as a seller's USDC option goes before its JPYC one.
