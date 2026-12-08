@@ -109,9 +109,12 @@ function bazaarInput(item) {
  * Bazaar results this wallet can pay (an exact option on one of `networks` within the price cap), best match first.
  * `networks` is in the wallet's order of preference, used when a seller asks the same price on several.
  */
-export async function findCandidates(args, networks, caps, fetchImpl) {
-    const [searched, catalog] = await Promise.all([searchBazaar(searchText(args.query), fetchImpl), ownCatalog(fetchImpl)]);
-    const tokens = queryTokens(args.query);
+export async function findCandidates(args, networks, caps, fetchImpl, 
+/** Words the request means without saying them (e.g. "japan" when it names a company listed in Japan). */
+hints = []) {
+    const text = [searchText(args.query), ...hints.filter((h) => !queryTokens(args.query).includes(h))].join(" ");
+    const [searched, catalog] = await Promise.all([searchBazaar(text, fetchImpl), ownCatalog(fetchImpl)]);
+    const tokens = [...new Set([...queryTokens(args.query), ...hints])];
     const jpycNamed = tokens.includes("jpyc") || args.asset?.toUpperCase() === "JPYC";
     // The JPYC gateway's JIN endpoints sell the same data as jin.x402jp.com (USDC): offered only when JPYC is named,
     // as a seller's USDC option goes before its JPYC one.

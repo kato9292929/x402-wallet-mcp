@@ -75,7 +75,7 @@ export function companyNames(query: string): string[] {
 }
 
 /** Listed companies matching a name or code; companies with a TSE market segment only, when any has one. */
-export async function searchCompanies(q: string, fetchImpl: typeof fetch = fetch, timeoutMs = 5000): Promise<Company[]> {
+export async function searchCompanies(q: string, fetchImpl: typeof fetch = fetch, timeoutMs = 3000): Promise<Company[]> {
   const u = new URL(COMPANY_SEARCH_URL());
   u.searchParams.set("q", q);
   u.searchParams.set("limit", "10");

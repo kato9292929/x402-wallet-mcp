@@ -60,7 +60,7 @@ export function companyNames(query) {
     return [...new Set(out)].filter((s) => s.length >= 2).sort((a, b) => b.length - a.length);
 }
 /** Listed companies matching a name or code; companies with a TSE market segment only, when any has one. */
-export async function searchCompanies(q, fetchImpl = fetch, timeoutMs = 5000) {
+export async function searchCompanies(q, fetchImpl = fetch, timeoutMs = 3000) {
     const u = new URL(COMPANY_SEARCH_URL());
     u.searchParams.set("q", q);
     u.searchParams.set("limit", "10");
