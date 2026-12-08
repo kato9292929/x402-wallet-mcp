@@ -9,6 +9,7 @@ import { preimageMatches } from "../x402/lnbtc.js";
 import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords } from "../buy.js";
 import { lookupProbe } from "../safe/probe.js";
+import { companyLine, companyNames, isTseCodeField, searchCompanies } from "../company.js";
 import { SUCCESS_TTL_MS, verifiedFamily } from "../safe/known.js";
 import { SpendGuard } from "../limits.js";
 import { authorizationUsed, findPayment as defaultFindPayment, payerKeyOf } from "../safe/chain.js";
@@ -260,6 +261,7 @@ export async function requestPayment(params, input, origin, deps, opts = {}) {
                 permit2: sel.assetInfo.transfer === "permit2",
                 crossmint,
                 conditions: opts.conditions,
+                company: opts.company,
                 agent: agentName(rec.clientName),
             });
             return { show_user: msgs.en, show_user_ja: msgs.ja };
@@ -324,7 +326,53 @@ export async function buyData(params, args, origin, deps) {
                 "then call request_x402_payment with its resource URL and input, or buy_data again with a more specific query.",
         };
     }
-    const choice = requestFor(pick, args);
+    let choice = requestFor(pick, args);
+    // A Japanese stock asked for by company name: the securities code comes from the company search, never from the
+    // API's example. One company is used; several are returned for the user to choose; none is said as such.
+    let company;
+    const codeNeed = choice.needs.find((n) => isTseCodeField(n, pick.item));
+    if (codeNeed) {
+        const found = await companyForRequest(args.query, deps.fetch);
+        if (found && found.companies.length === 0) {
+            return {
+                status: "company_not_found",
+                paid: false,
+                query: args.query,
+                searched: found.names,
+                chosen: { ...describeCandidate(pick), url: choice.url },
+                needs: [{ field: codeNeed.field, description: codeNeed.description }],
+                next_step: `Nothing was prepared. No listed company in Japan was found for ${found.names.map((n) => `"${n}"`).join(", ")}. ` +
+                    "Ask the user for the company's official name or its securities code (4 characters, e.g. the code on the exchange), then call buy_data again.",
+            };
+        }
+        if (found && found.companies.length > 1) {
+            return {
+                status: "choose",
+                paid: false,
+                query: args.query,
+                searched: found.names,
+                chosen: { ...describeCandidate(pick), url: choice.url },
+                companies: found.companies.map((c) => ({ code: c.code, name_ja: c.name_ja, name_en: c.name_en, market: c.market, market_ja: c.market_ja })),
+                next_step: `Nothing was prepared: "${found.name}" matches ${found.companies.length} listed companies. Show them to the user (code, name, market) and ask which one; ` +
+                    `do not choose for them. Then call buy_data again with the same query and the chosen code in ${codeNeed.field}.`,
+            };
+        }
+        if (found?.companies.length === 1) {
+            company = found.companies[0];
+            args = withField(args, codeNeed.field, company.code);
+            choice = requestFor(pick, args);
+        }
+    }
+    else {
+        // The code was given: name the company too, so the user can check it before signing.
+        const field = Object.entries(choice.input_used.query_params ?? {}).find(([k]) => isTseCodeField({ field: `query_params.${k}` }, pick.item));
+        const given = args.path_params ? Object.values(args.path_params)[0] : field?.[1];
+        if (given && /^[0-9][0-9A-Z]{3}$/.test(String(given).toUpperCase()) && Object.keys(args.path_params ?? {}).every((k) => isTseCodeField({ field: `path_params.${k}` }, pick.item))) {
+            company = await searchCompanies(String(given).toUpperCase(), deps.fetch ?? fetch)
+                .then((rows) => rows.find((c) => c.code === String(given).toUpperCase()))
+                .catch(() => undefined);
+        }
+    }
     // Input is never filled silently. Nothing is prepared while required input is missing, or while the request names
     // something specific (e.g. "MSFT") that the endpoint does not cover and that no input carries yet.
     const gaveInput = args.body !== undefined || args.query_params !== undefined || args.path_params !== undefined;
@@ -357,7 +405,7 @@ export async function buyData(params, args, origin, deps) {
         ...(args.asset ? { asset: args.asset } : {}),
     }, origin, deps, 
     // Input the user did not give came from the API's example: the fixed text shows those conditions before the steps.
-    { conditions: conditionsText(exampleConditions(choice)) });
+    { conditions: conditionsText(exampleConditions(choice)), company: company ? companyLine(company) : undefined });
     return {
         ...r,
         // The network and price actually asked for (the 402 may choose another of the seller's options than the Bazaar's cheapest).
@@ -366,6 +414,7 @@ export async function buyData(params, args, origin, deps) {
             ...(r.payment ? { network: r.payment.network, price_usd: r.payment.priceUsd, price: r.payment.price } : {}),
             url: choice.url,
             input_used: choice.input_used,
+            ...(company ? { company: { code: company.code, name_ja: company.name_ja, name_en: company.name_en, market: company.market } } : {}),
         },
         other_candidates: candidates.slice(1, 3).map(describeCandidate),
     };
@@ -513,6 +562,40 @@ async function buildUnsigned(prep, payer) {
         raw = { ...raw, maxTimeoutSeconds: 300 };
     const payload = await client.createPaymentPayload({ ...prep.rawPaymentRequired, accepts: [raw] });
     return { family, payload, messageBytes, typedData };
+}
+/**
+ * The listed companies a request names: the first name in the request (longest first) that the company search finds,
+ * with every company it finds. null when the request holds no name or the search does not answer (then nothing changes).
+ */
+async function companyForRequest(query, fetchImpl) {
+    const names = companyNames(query);
+    if (!names.length)
+        return null;
+    try {
+        for (const name of names) {
+            const companies = await searchCompanies(name, fetchImpl ?? fetch);
+            if (companies.length)
+                return { name, names, companies };
+        }
+        return { name: names[0], names, companies: [] };
+    }
+    catch {
+        return null;
+    }
+}
+/** args with one input field set ("path_params.code", "body.code" or "query_params.code"). */
+function withField(args, field, value) {
+    const [where, ...rest] = field.split(".");
+    const k = rest.join(".");
+    if (where === "path_params")
+        return { ...args, path_params: { ...(args.path_params ?? {}), [k]: value } };
+    if (where === "query_params")
+        return { ...args, query_params: { ...(args.query_params ?? {}), [k]: value } };
+    if (where === "body") {
+        const b = args.body && typeof args.body === "object" && !Array.isArray(args.body) ? args.body : {};
+        return { ...args, body: { ...b, [k]: value } };
+    }
+    return args;
 }
 /** The example-input line of buy_data in English and Japanese. */
 function conditionsText(en) {
