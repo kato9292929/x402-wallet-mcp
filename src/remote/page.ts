@@ -1,8 +1,9 @@
 import qrcode from "qrcode-generator";
-import { BASE_SEPOLIA, CHAINS } from "../chains.js";
+import { CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink, type PendingRecord } from "./payments.js";
 import { agentName } from "../notice.js";
+import { crossmintFor } from "./crossmint.js";
 
 // Pinned with Subresource Integrity: the page needs web3.js only to hand Phantom a transaction object.
 const SOLANA_WEB3 = {
@@ -13,14 +14,6 @@ const SOLANA_WEB3 = {
 // Bitcoin Connect (Alby): connects a WebLN / NWC wallet in the browser and pays the invoice; its modal also shows the
 // invoice as a QR code for other wallets. Pinned; the wallet connection stays in the browser.
 const BITCOIN_CONNECT = "https://cdn.jsdelivr.net/npm/@getalby/bitcoin-connect@3.12.3/+esm";
-
-/** Crossmint on the approval page: staging only (Base Sepolia), when a client API key for it is configured. */
-export const CROSSMINT_SDK_PATH = "/crossmint/wallets-1.24.1.js";
-function crossmintFor(network: string): { apiKey: string; chain: string; sdk: string } | null {
-  const apiKey = process.env.CROSSMINT_CLIENT_API_KEY_STAGING?.trim();
-  if (!apiKey || network !== BASE_SEPOLIA) return null;
-  return { apiKey, chain: "base-sepolia", sdk: CROSSMINT_SDK_PATH };
-}
 
 /** The approval page's own URL as an SVG QR code, so a phone wallet user can open the page on the phone. */
 function pageQr(url: string): string {
@@ -60,7 +53,11 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     expiresAt: rec.expiresAt,
     phantom: family === "solana" ? phantomBrowseLink(pageUrl, origin) : null,
     bitcoinConnect: family === "lightning" ? BITCOIN_CONNECT : null,
-    crossmint: crossmintFor(rec.network),
+    crossmint: (() => {
+      const cm = crossmintFor(rec.network);
+      // The asset and amount the seller asks for, to check the Crossmint wallet's balance before anything is sent.
+      return cm ? { ...cm, asset: rec.asset ?? null, amountAtomic: rec.amount ?? null } : null;
+    })(),
     agent: agent.en,
   };
   const json = JSON.stringify(d).replace(/</g, "\\u003c");
@@ -111,7 +108,11 @@ ${
 </div>
 <div class="btns"><button id="reject">Reject</button><button id="approve"><span>Sign</span></button></div>
 <div id="cm" hidden style="margin-top:12px">
-<div class="btns" style="margin-top:0"><button id="cmstart" style="flex:1"><span>Sign with Crossmint (email / passkey)</span></button></div>
+<div class="btns" style="margin-top:0"><button id="cmstart" style="flex:1"><span id="cmlabel">Sign with Crossmint (email / passkey)</span></button></div>
+<div id="cmpk" hidden style="margin-top:10px">
+<p class="lead" style="margin:0 0 6px">Crossmint wallet with a passkey. AgentPay402 keeps only the passkey's public key: no email.</p>
+<div class="btns" style="margin-top:0"><button id="cmpkuse"><span>Use my passkey</span></button><button id="cmpknew"><span>Create a passkey (first time)</span></button></div>
+</div>
 <div id="cmlogin" hidden style="margin-top:10px">
 <input id="cmemail" type="email" placeholder="Your email (Crossmint sends a code)" autocomplete="email" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
 <div class="btns"><button id="cmsend"><span>Send code</span></button></div>
@@ -289,13 +290,70 @@ $("reject").onclick = async () => {
   try { await post("reject"); finish("Rejected. Nothing was paid. Go back to " + AGENT + ".", ""); }
   catch (e) { msg(e.message, "err"); }
 };
-// Crossmint (staging, Base Sepolia): log in with an emailed code, use the user's own wallet (passkey or email-code
-// signer; AgentPay402 holds no key), deploy it once before its first payment, then sign the same payment.
+// Crossmint: log in (a passkey, or on staging an emailed code), use the user's own wallet (its signer is the user's
+// passkey or email code; AgentPay402 holds no key), deploy it once before its first payment, then sign the same payment.
 if (d.crossmint && d.family === "evm") $("cm").hidden = false;
 const radioSigner = () => (document.querySelector('input[name="cmsigner"]:checked') || {}).value || "passkey";
 function waitClick(id) { return new Promise((res) => { $(id).onclick = () => res(); }); }
+if (d.crossmint && d.crossmint.auth === "passkey") $("cmlabel").textContent = "Sign with Crossmint (passkey)";
+// Passkey login (production): the same passkey logs in to AgentPay402 (which hands Crossmint a JWT) and signs for the
+// wallet. The login is kept on this device for a while; the passkey is asked again for every signature.
+const CM_KEY = "ap402.crossmint." + (d.crossmint ? d.crossmint.env : "");
+function cmSession() {
+  try { const s = JSON.parse(localStorage.getItem(CM_KEY) || "null"); return s && s.jwt && s.exp > Date.now() + 120000 ? s : null; } catch { return null; }
+}
+function cmKnownPasskey() {
+  try { const s = JSON.parse(localStorage.getItem(CM_KEY) || "null"); return s && s.passkey ? s.passkey : null; } catch { return null; }
+}
+async function passkeyLogin(sdk) {
+  const keep = (r) => { const s = { jwt: r.jwt, exp: r.exp, passkey: r.passkey }; try { localStorage.setItem(CM_KEY, JSON.stringify(s)); } catch {} return s; };
+  const known = cmKnownPasskey();
+  let choice = known ? "use" : null;
+  if (!choice) {
+    $("cmpk").hidden = false;
+    msg("First time on this device? Create a passkey. Already made one (synced from your other device)? Use it.");
+    choice = await new Promise((res) => { $("cmpkuse").onclick = () => res("use"); $("cmpknew").onclick = () => res("new"); });
+    $("cmpk").hidden = true;
+  }
+  if (choice === "new") {
+    msg("Create a passkey when your device asks…");
+    const cred = await sdk.WebAuthnP256.createCredential({
+      name: "AgentPay402",
+      rp: { id: location.hostname, name: "AgentPay402" },
+      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+    });
+    return keep(await post("passkey-register", { passkey: { id: cred.id, x: cred.publicKey.x.toString(), y: cred.publicKey.y.toString() } }));
+  }
+  const { challenge } = await post("passkey-challenge");
+  msg("Log in with your passkey when your device asks…");
+  const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: known ? known.id : undefined, rpId: location.hostname, userVerification: "required" });
+  return keep(await post("passkey-login", { passkey: {
+    id: a.raw.id, authenticatorData: a.metadata.authenticatorData, clientDataJSON: a.metadata.clientDataJSON,
+    r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16),
+  } }));
+}
+async function crossmintPasskeyWallet(sdk) {
+  const session = cmSession() || (await passkeyLogin(sdk));
+  const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
+  crossmint.setJwt(session.jwt);
+  const wallets = sdk.CrossmintWallets.from(crossmint);
+  let wallet;
+  try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
+  if (!wallet) {
+    msg("Creating your Crossmint wallet with your passkey…");
+    try {
+      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [{ type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y } }] });
+    } catch (e) {
+      // A login Crossmint no longer accepts: log in again next time.
+      try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
+      throw e;
+    }
+  }
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
+}
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
+  if (d.crossmint.auth === "passkey") return crossmintPasskeyWallet(sdk);
   const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
   const auth = sdk.CrossmintAuthClient.from(crossmint);
   $("cmlogin").hidden = false;
@@ -353,6 +411,17 @@ $("cmstart").onclick = async () => {
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
+    // Enough of the asset first: nothing is sent, and the wallet is not put on chain, for a payment it cannot make.
+    if (d.crossmint.asset && d.crossmint.amountAtomic) {
+      const bal = await evm.getViemClient().readContract({
+        address: d.crossmint.asset,
+        abi: [{ name: "balanceOf", type: "function", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ name: "", type: "uint256" }] }],
+        functionName: "balanceOf", args: [addr],
+      }).catch(() => null);
+      if (bal !== null && BigInt(bal) < BigInt(d.crossmint.amountAtomic)) {
+        throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
+      }
+    }
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
     // transaction to itself), before its first payment.
     let setupTx = null;

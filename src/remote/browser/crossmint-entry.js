@@ -1,3 +1,6 @@
 // Bundled into public/crossmint/wallets-1.24.1.js by scripts/build-crossmint.mjs for the approval page (no React).
 export { createCrossmint, CrossmintWallets, EVMWallet } from "@crossmint/wallets-sdk";
 export { CrossmintAuth as CrossmintAuthClient } from "@crossmint/client-sdk-auth";
+// Passkeys for the AgentPay402 login, made the same way the wallets SDK makes them (its own ox), so one passkey
+// logs in and signs for the wallet.
+export { WebAuthnP256 } from "ox";

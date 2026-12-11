@@ -73,17 +73,33 @@ Lightning (`lnbtc`): before a link is made, the server runs every check the x402
 
 Example: `https://agentpay.x402jp.com/mcp?network=testnet&max=0.05`. No tool can change these settings.
 
-### Crossmint (staging, Base Sepolia)
+### Crossmint (Base, passkey)
 
-On a Base Sepolia link (`?network=testnet`), the approval page can also sign with a Crossmint wallet instead of a browser wallet, when the server has a Crossmint staging client key (`CROSSMINT_CLIENT_API_KEY_STAGING`). This is being tested in staging; it is not offered on mainnet.
+The approval page can also sign with a Crossmint wallet instead of a browser wallet. It is offered on a link only when the server has the Crossmint settings for that network:
 
-1. Press **Sign with Crossmint (email / passkey)** and log in with the code Crossmint emails you (Crossmint Auth, staging).
-2. The first time, choose how the wallet signs: a **passkey** on this device, or a **code emailed** each time. The same login finds the same wallet next time. AgentPay402 never holds the wallet's keys, and never receives your email: the login and the wallet are between your browser and Crossmint.
-3. Send test USDC on Base Sepolia to the wallet address shown ([Circle faucet](https://faucet.circle.com)). Crossmint's own `stagingFund` gives USDXM, not the USDC x402 sellers take.
-4. Before its first payment, the page puts the wallet on chain with one transaction of no value: a Crossmint wallet is an ERC-4337 smart account, and sellers check a smart account's signature with its own `isValidSignature` (ERC-1271), which needs it deployed (most facilitators do not deploy an ERC-6492 wallet themselves). The setup transaction is shown in the result (`wallet_setup`).
-5. The payment is signed with the wallet's signer (EIP-712, as with Rabby). The server checks it with the wallet's `isValidSignature` before sending it, and sends the plain signature (the ERC-6492 wrapper removed).
+| | Base (mainnet) | Base Sepolia (`?network=testnet`) |
+| - | - | - |
+| Crossmint client key | `CROSSMINT_CLIENT_API_KEY_PRODUCTION` (`ck_production_...`) | `CROSSMINT_CLIENT_API_KEY_STAGING` (`ck_staging_...`) |
+| Login | passkey (AgentPay402's own JWT): needs `CROSSMINT_PROJECT_ID_PRODUCTION` and `AGENTPAY_JWT_PRIVATE_KEY` | passkey, when `CROSSMINT_PROJECT_ID_STAGING` and `AGENTPAY_JWT_PRIVATE_KEY` are set; otherwise Crossmint Auth's emailed code |
 
-The Crossmint SDK is bundled for the page from pinned versions (`scripts/build-crossmint.mjs`, `public/crossmint/`) and loaded only when Crossmint is chosen.
+With a passkey:
+
+1. Press **Sign with Crossmint (passkey)**. The first time, choose **Create a passkey**: your device makes a passkey for agentpay.x402jp.com. On another device where the passkey is synced (iCloud Keychain, Google Password Manager, 1Password, …), choose **Use my passkey**.
+2. AgentPay402 keeps only the passkey's public key and a random user id: no email or other personal data. It gives Crossmint a JWT for that user id (Bring Your Own Auth, custom JWT: RS256, `iss` the Crossmint project id, `aud` `crossmint.com`), checked with the public key at [`/.well-known/jwks.json`](https://agentpay.x402jp.com/.well-known/jwks.json). The login is kept on the device for 12 hours.
+3. The same passkey is the wallet's signer: the wallet is created with it, and every signature asks for it (fingerprint, face or PIN). AgentPay402 never holds the wallet's keys.
+4. Send USDC on Base to the wallet address shown. The page checks the balance first and stops before anything is sent if it is not enough.
+5. Before its first payment, the page puts the wallet on chain with one transaction of no value: a Crossmint wallet is an ERC-4337 smart account, and sellers check a smart account's signature with its own `isValidSignature` (ERC-1271), which needs it deployed (most facilitators do not deploy an ERC-6492 wallet themselves). On mainnet Crossmint pays this transaction's gas and bills the project. The setup transaction is shown in the result (`wallet_setup`).
+6. The payment is signed with the wallet (EIP-712, as with Rabby) and goes through the same checks as any other payment (pay-to address, amount, per-payment and 24-hour limits for the wallet's address). The server checks the signature with the wallet's `isValidSignature` before sending it, and sends the plain signature (the ERC-6492 wrapper removed). If the seller's facilitator does not accept a smart-account signature, the seller refuses it before settling: nothing is paid, and the page shows the seller's reason.
+
+With Crossmint Auth (staging only), log in with the code Crossmint emails you, then choose a passkey or an emailed code as the wallet's signer; send test USDC on Base Sepolia from the [Circle faucet](https://faucet.circle.com) (Crossmint's own `stagingFund` gives USDXM, not the USDC x402 sellers take).
+
+Server set-up for the passkey login:
+
+1. `node scripts/gen-jwt-key.mjs` prints a new signing key as one line: put it in Vercel as `AGENTPAY_JWT_PRIVATE_KEY` (a secret: never in the repository).
+2. Give Crossmint the JWKS URL `https://agentpay.x402jp.com/.well-known/jwks.json` for the project's custom JWT (Crossmint's customer success sets it), and set the project id as `CROSSMINT_PROJECT_ID_PRODUCTION`.
+3. Make the client key with the origin `https://agentpay.x402jp.com` and JWT authentication on.
+
+The passkey is tied to the page's domain (its relying party id), so the approval page must stay on agentpay.x402jp.com. The Crossmint SDK is bundled for the page from pinned versions (`scripts/build-crossmint.mjs`, `public/crossmint/`) and loaded only when Crossmint is chosen.
 
 ### How a payment works
 
