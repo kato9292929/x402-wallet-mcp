@@ -5,6 +5,7 @@ import { registerReadOnlyTools, requestShape, ResultError, run } from "../tools.
 import { resultView } from "./result-view.js";
 import { PaymentError } from "../x402/request.js";
 import { messagePage, approvalPage } from "./page.js";
+import { crossmintFor, jwks, loginWithPasskey, passkeyChallenge, PasskeyError, registerPasskey } from "./crossmint.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
 import { clientNameOf, clientCountKey, clientNamesKey, clientOf, countClientName, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
 import { ParamError, parseParams } from "./params.js";
@@ -229,16 +230,35 @@ export async function handleApproveAction(req, id, action) {
         }
         if (action === "reject")
             return json(await rejectPayment(id, body.t ?? null, d));
+        if (action.startsWith("passkey-")) {
+            // Crossmint login with a passkey (own JWT): only from a live approval link whose payment offers it.
+            const rec = await pageRecord(id, body.t ?? null, d);
+            const cm = crossmintFor(rec.network);
+            if (!cm || cm.auth !== "passkey")
+                return json({ error: "Crossmint passkey login is not offered for this payment." }, 404);
+            if (action === "passkey-challenge")
+                return json(await passkeyChallenge(d.store, id));
+            if (action === "passkey-register")
+                return json(await registerPasskey(d.store, cm.env, body.passkey ?? {}));
+            if (action === "passkey-login")
+                return json(await loginWithPasskey(d.store, cm.env, id, getPublicOrigin(req), body.passkey ?? {}));
+        }
         return json({ error: "unknown action" }, 404);
     }
     catch (err) {
         if (err instanceof FlowError)
+            return json({ error: err.message }, err.status);
+        if (err instanceof PasskeyError)
             return json({ error: err.message }, err.status);
         if (err instanceof PaymentError)
             return json({ error: err.message }, 502);
         console.error("[agentpay402]", err);
         return json({ error: "Something went wrong." }, 500);
     }
+}
+/** The public key Crossmint checks AgentPay402's login JWT with (Bring Your Own Auth, custom JWT). */
+export async function handleJwks() {
+    return new Response(JSON.stringify(jwks()), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } });
 }
 /**
  * Share of today's and yesterday's seller-reaching tool calls by the session id they came with: one this

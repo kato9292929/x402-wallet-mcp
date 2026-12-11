@@ -288,6 +288,32 @@ describe("remote: approval flow (Base)", () => {
     }
   });
 
+  it("offers Crossmint with a passkey on Base when the production key, project id and JWT signing key are set", async () => {
+    const { approvalPage } = await import("../src/remote/page.js");
+    const { generateKeyPairSync } = await import("node:crypto");
+    const vars = ["CROSSMINT_CLIENT_API_KEY_PRODUCTION", "CROSSMINT_PROJECT_ID_PRODUCTION", "AGENTPAY_JWT_PRIVATE_KEY"];
+    const before = vars.map((v) => process.env[v]);
+    try {
+      process.env.CROSSMINT_CLIENT_API_KEY_PRODUCTION = "ck_production_test";
+      process.env.CROSSMINT_PROJECT_ID_PRODUCTION = "proj";
+      process.env.AGENTPAY_JWT_PRIVATE_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+      const { deps, params } = setup({ accepts: [exactReq("5000", BASE)] });
+      const on: any = await requestPayment({ ...params, network: "mainnet" } as any, { url: URL_ }, ORIGIN, deps);
+      expect(on.payment.sign_with).toBe("Rabby / MetaMask, or Crossmint (passkey)");
+      expect(on.show_user).toMatch(/Sign with Crossmint \(passkey\)/);
+      expect(on.show_user).toMatch(/keeps no email/);
+      expect(on.show_user).not.toMatch(/Base Sepolia only|faucet/);
+      expect(on.show_user_ja).toMatch(/メールアドレスも持ちません/);
+      const rec: any = { id: "a".repeat(32), token: "t", network: BASE, payer: "", input: { url: URL_ }, price: "0.005 USDC", amount: "5000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: "0x000000000000000000000000000000000000dEaD", expiresAt: Date.now() + 1000 };
+      const page = approvalPage(rec, ORIGIN);
+      expect(page).toContain('"crossmint":{"apiKey":"ck_production_test","chain":"base","env":"production","auth":"passkey"');
+      expect(page).toContain('"amountAtomic":"5000"');
+      expect(approvalPage({ ...rec, network: BASE_SEPOLIA }, ORIGIN)).toContain('"crossmint":null');
+    } finally {
+      vars.forEach((v, i) => (before[i] === undefined ? delete process.env[v] : (process.env[v] = before[i])));
+    }
+  });
+
   it("needs the link's token", async () => {
     const { deps, params } = setup();
     const r = await requestPayment(params, { url: URL_ }, ORIGIN, deps);

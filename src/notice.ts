@@ -42,9 +42,12 @@ export function notice(lightning = false): string {
 export const NOTICE = notice(false);
 
 /** Shown with an approval link: how to pay, then the notice. Solana adds the phone link. */
+/** How the user logs in to Crossmint on the approval page: an emailed code (staging) or a passkey. */
+export type CrossmintLogin = "email" | "passkey";
+
 export function showUserForApproval(
   family: "solana" | "evm" | "lightning",
-  pay: { asset?: string; chain?: string; jpy?: boolean; permit2?: boolean; crossmint?: boolean } = {},
+  pay: { asset?: string; chain?: string; jpy?: boolean; permit2?: boolean; crossmint?: CrossmintLogin } = {},
   agent: AgentName = agentName(),
 ): string {
   return [
@@ -69,12 +72,20 @@ export function showUserForApproval(
       ? ["   JPYC payments count against their own limits in JPYC (per payment and per 24 hours), apart from the dollar limits."]
       : []),
     ...(family === "solana" ? ["   On a phone, open the Phantom app link instead, to sign in the Phantom app."] : []),
-    ...(pay.crossmint
+    ...(pay.crossmint === "email"
       ? [
           "   No browser wallet? Press \"Sign with Crossmint\" on the page instead: log in with a code Crossmint emails you, and create a",
           "   Crossmint wallet that signs with a passkey or an emailed code (the same login finds the same wallet next time). Send test USDC on",
           "   Base Sepolia to the wallet address shown, from https://faucet.circle.com. Base Sepolia only, for testing. The first payment",
           "   first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys.",
+        ]
+      : []),
+    ...(pay.crossmint === "passkey"
+      ? [
+          "   No browser wallet? Press \"Sign with Crossmint (passkey)\" on the page instead. The first time, create a passkey: it makes",
+          `   your Crossmint wallet and signs for it. Send ${pay.asset ?? "USDC"}${pay.chain ? ` on ${pay.chain}` : ""} to the wallet address shown, then sign with the same passkey.`,
+          "   The first payment first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys",
+          "   and keeps no email: only the passkey's public key.",
         ]
       : []),
     `3. Come back here and say "approved". ${agent.enStart} then fetches the result and shows you the data.`,
@@ -108,7 +119,7 @@ export interface ApprovalText {
   phantomUrl?: string;
   jpy?: boolean;
   permit2?: boolean;
-  crossmint?: boolean;
+  crossmint?: CrossmintLogin;
   /** Input the user did not give, taken from the API's example (buy_data): shown before the steps. */
   conditions?: { en: string; ja: string };
   /** The app the user talks to (agentName); "your AI agent" when not known. */
@@ -158,7 +169,13 @@ export function approvalMessages(t: ApprovalText): { en: string; ja: string } {
       : []),
     ...(t.jpy ? ["   JPYCの支払いは、ドルとは別に、JPYCの単位の上限（1回ごと・24時間ごと）で数えます。"] : []),
     ...(t.family === "solana" ? [t.phantomUrl ? `   スマホで署名する場合は、こちらをPhantomアプリで開きます：${t.phantomUrl}` : "   スマホで署名する場合は、リンクをPhantomアプリで開きます。"] : []),
-    ...(t.crossmint
+    ...(t.crossmint === "passkey"
+      ? [
+          "   ブラウザのウォレットがない場合は、ページの「Sign with Crossmint (passkey)」を押します。初回はパスキーを作ります。このパスキーでCrossmintのウォレットが作られ、署名もこのパスキーで行います。",
+          `   表示されたウォレットのアドレスに${t.chain ?? ""}の${t.asset ?? "USDC"}を送ってから、同じパスキーで署名してください。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはなく、メールアドレスも持ちません（持つのはパスキーの公開鍵だけです）。`,
+        ]
+      : []),
+    ...(t.crossmint === "email"
       ? [
           "   ブラウザのウォレットがない場合は、ページの「Sign with Crossmint」を押します。Crossmintからメールで届くコードでログインし、パスキーかメールのコードで署名するCrossmintのウォレットを作ります（次回も同じログインで同じウォレットが出ます）。",
           "   表示されたウォレットのアドレスに、https://faucet.circle.com からBase SepoliaのテストUSDCを送ってください。テスト用で、Base Sepoliaだけです。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはありません。",

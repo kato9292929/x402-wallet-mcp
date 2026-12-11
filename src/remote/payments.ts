@@ -1,3 +1,4 @@
+import { crossmintFor } from "./crossmint.js";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
@@ -15,7 +16,7 @@ import {
   getTransactionEncoder,
 } from "@solana/kit";
 import { getAddress, getTypesForEIP712Domain, recoverTypedDataAddress, serializeTypedData } from "viem";
-import { BASE_SEPOLIA, CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
+import { CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
 import { preimageMatches } from "../x402/lnbtc.js";
 import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords, type BuyDataArgs } from "../buy.js";
@@ -321,9 +322,10 @@ export async function requestPayment(
   const approveUrl = `${origin}/approve/${rec.id}?t=${rec.token}`;
   const solana = CHAINS[sel.network]?.family === "solana";
   const lightning = CHAINS[sel.network]?.family === "lightning";
-  // Crossmint (email / passkey) is offered on the page on Base Sepolia only, while it is being tested in staging.
-  const crossmint = sel.network === BASE_SEPOLIA && !!process.env.CROSSMINT_CLIENT_API_KEY_STAGING?.trim();
-  const signWith = lightning ? "a Lightning wallet app (e.g. Wallet of Satoshi, Phoenix)" : solana ? "Phantom" : crossmint ? "Rabby / MetaMask, or Crossmint (email / passkey)" : "Rabby / MetaMask";
+  // Crossmint is offered on the page on Base Sepolia (staging) and Base (production), when its keys are set.
+  const cm = crossmintFor(sel.network);
+  const crossmint = cm ? (cm.auth === "passkey" ? "passkey" : "email") : undefined;
+  const signWith = lightning ? "a Lightning wallet app (e.g. Wallet of Satoshi, Phoenix)" : solana ? "Phantom" : cm ? `Rabby / MetaMask, or Crossmint (${cm.auth === "passkey" ? "passkey" : "email / passkey"})` : "Rabby / MetaMask";
   return JSON.parse(
     toJson({
       url: input.url,
