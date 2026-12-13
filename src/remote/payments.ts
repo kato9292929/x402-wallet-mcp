@@ -629,9 +629,18 @@ async function pendingFor(id: string, token: string | null, deps: FlowDeps): Pro
   const p = await deps.store.get<PendingRecord>(K.pending(id));
   if (!p || p.token !== token) {
     const r = await deps.store.get<Record<string, unknown>>(K.result(id));
-    throw new FlowError(r ? "This payment has already been handled." : "This approval link has expired (5 minutes). Ask your AI agent again.", 410);
+    throw new FlowError(endedMessage(r), 410);
   }
   return p;
+}
+
+/** What the approval page says when its link has ended: what happened to it, or that its 5 minutes are over. */
+function endedMessage(r: Record<string, unknown> | null | undefined): string {
+  if (!r) return "This approval link has expired (5 minutes). Nothing was paid. Ask your AI agent again.";
+  if (r.status === "fulfilled" || r.status === "recovered_by_retry") return "This payment was already made and the data was delivered. Go back to your AI agent.";
+  if (r.blocked_reason === "not_approved") return "This payment was rejected. Nothing was paid. Ask your AI agent again.";
+  if (r.paid === false) return `This request has ended without a payment (${String(r.status)}). Ask your AI agent again.`;
+  return `This payment has already been handled (${String(r.status)}). Go back to your AI agent to see the result.`;
 }
 
 export async function pageRecord(id: string, token: string | null, deps: FlowDeps) {
