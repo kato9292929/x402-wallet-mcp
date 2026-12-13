@@ -211,7 +211,7 @@ describe("remote: approval flow (Base)", () => {
     expect(res.next_step).not.toMatch(/web|search|other tools/i);
 
     // The same request id is never paid again.
-    await expect(signAndPay(r.request_id, t, "0x00", deps)).rejects.toThrow(/already been handled/);
+    await expect(signAndPay(r.request_id, t, "0x00", deps)).rejects.toThrow(/already made and the data was delivered/);
     expect(sellerCalls.filter((c) => new Headers(c.headers).has("payment-signature"))).toHaveLength(1);
   });
 

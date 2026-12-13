@@ -183,7 +183,7 @@ function celebrate() {
 async function post(action, body = {}) {
   const r = await fetch("/api/approve/" + d.id + "/" + action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ t: d.token, ...body }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || "Something went wrong.");
+  if (!r.ok) { const e = new Error(j.error || "Something went wrong."); e.status = r.status; throw e; }
   return j;
 }
 function b58(bytes) {
@@ -451,7 +451,8 @@ $("cmstart").onclick = async () => {
 // so steps 1 and 2 are on the page from the start. Pay stays only to try again if preparing it failed.
 if (d.family === "lightning") {
   $("approve").hidden = true;
-  payLightning().catch((e) => { $("approve").hidden = false; $("approve").disabled = false; msg(e.message, "err"); });
+  // A link that has already ended (paid, rejected or expired, e.g. a tab opened again) says so, with no button to press.
+  payLightning().catch((e) => { if (e.status === 410) return finish(e.message, ""); $("approve").hidden = false; $("approve").disabled = false; msg(e.message, "err"); });
 }
 $("approve").onclick = async () => {
   $("approve").disabled = true;
