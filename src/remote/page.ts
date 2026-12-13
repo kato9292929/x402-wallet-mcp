@@ -92,7 +92,7 @@ ${
   family === "lightning"
     ? `<div id="lnhow" class="lead" style="text-align:left">
 <p style="margin:16px 0 8px;color:var(--ink)">Paying with a phone wallet (Wallet of Satoshi, Phoenix, …)?</p>
-<p style="margin:0 0 10px">Scan this with the phone's <b>camera</b> (not the wallet's scanner) to open this page on the phone, and press Pay there: you pay and paste the preimage on the same phone.</p>
+<p style="margin:0 0 10px">Scan this with the phone's <b>camera</b> (not the wallet's scanner) to open this page on the phone: you pay and paste the preimage on the same phone.</p>
 <div style="width:184px;margin:0 auto 14px;background:#fff;border-radius:10px;padding:6px">${pageQr(pageUrl)}</div>
 </div>`
     : ""
@@ -455,6 +455,12 @@ $("cmstart").onclick = async () => {
     msg("Not signed: " + (e && e.message ? e.message : e), "err");
   }
 };
+// Lightning: the invoice is shown as the page opens (preparing it pays nothing; it re-checks the seller's terms),
+// so steps 1 and 2 are on the page from the start. Pay stays only to try again if preparing it failed.
+if (d.family === "lightning") {
+  $("approve").hidden = true;
+  payLightning().catch((e) => { $("approve").hidden = false; $("approve").disabled = false; msg(e.message, "err"); });
+}
 $("approve").onclick = async () => {
   $("approve").disabled = true;
   try {
