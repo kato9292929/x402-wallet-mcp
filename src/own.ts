@@ -16,6 +16,84 @@ const JPYC_POLYGON = {
 };
 const jpyc = (whole: number) => ({ ...JPYC_POLYGON, amount: (BigInt(whole) * 10n ** 18n).toString() });
 
+/**
+ * L402 sellers (Lightning, not x402) that the Bazaar does not list: the services of the L402 purchase record Lightning
+ * Enable's developer published (writ.lightningenable.com/companion, audited 2026-11-28) whose input could be checked.
+ * The price is the one each seller asked on 2026-12-13, in sats; the 402 the seller returns is what is paid. Left out:
+ * l402-rails (its endpoint is not published), the air-quality API (its location input is not documented, and a
+ * request without it is charged and refused), LightningProx and Sats4AI (their request bodies were not checked).
+ */
+function l402(resource: string, serviceName: string, description: string, sats: number, method = "GET", query?: { name: string; description: string; example: string }) {
+  return {
+    resource,
+    serviceName,
+    description: `${description} Paid over Lightning (L402, ${sats} sat${sats === 1 ? "" : "s"}).`,
+    x402Version: 2,
+    accepts: [
+      {
+        // Written as an lnbtc option only so that the search can match it on Lightning within the sats limit; the
+        // seller's own L402 challenge is read again before a link is made.
+        scheme: "exact",
+        network: "lnbtc:000000000019d6689c085ae165831e93",
+        asset: "BTC",
+        amount: String(sats * 1000),
+        payTo: "",
+        maxTimeoutSeconds: 300,
+        extra: { assetTransferMethod: "bolt11", paymentFlow: "upfront", protocol: "l402" },
+      },
+    ],
+    extensions: {
+      bazaar: {
+        info: { input: { type: "http", method, queryParams: query ? { [query.name]: query.example } : {} } },
+        ...(query
+          ? {
+              schema: {
+                properties: {
+                  input: { properties: { queryParams: { properties: { [query.name]: { type: "string", description: query.description } }, required: [query.name] } } },
+                },
+              },
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+const ORACLE = "Agent Oracle (getfreequote.org)";
+const gpu = (id: string, name: string, more: string) =>
+  l402(`https://oracle.getfreequote.org/v1/trends/compute_gpu_${id}_1x`, ORACLE, `Live NVIDIA ${name} GPU price per hour (cloud GPU rental, $/hr) trends: ${more}`, 1);
+
+export const L402_RESOURCES: BazaarItem[] = [
+  l402(
+    "https://oracle.getfreequote.org/v1/cheapest/compute_gpu_a100_1x",
+    ORACLE,
+    "Cheapest NVIDIA A100 80GB GPU price per hour now: the single cheapest active cloud provider offering an A100 GPU, its hourly price ($/hr), availability and confidence score.",
+    1,
+  ),
+  gpu("h100", "H100", "spot and on-demand $/hr, provider spread %, availability and 7-day volatility across Vast.ai, RunPod and Akash."),
+  gpu("h200", "H200", "$/hr, provider spread % and volatility across Vast.ai, RunPod and Akash."),
+  gpu("b200", "B200 Blackwell", "$/hr, spread % and availability across cloud GPU providers."),
+  gpu("rtx4090", "RTX 4090", "spot and community $/hr across Vast.ai, RunPod and Akash."),
+  gpu("rtx5090", "RTX 5090", "spot and community $/hr across Vast.ai, RunPod and Akash."),
+  l402(
+    "https://oracle.getfreequote.org/v1/trends/inference_deepseek_r1_prompt",
+    ORACLE,
+    "LLM token price trends: live price per 1M prompt / completion tokens and volatility for DeepSeek R1 and other frontier models.",
+    1,
+  ),
+  l402(
+    "https://api.bittuitive.ai/api/v1/data/btc_intuitive",
+    "BitTuitive",
+    "Bitcoin price now (BTC/USD, BTC/EUR) checked across independent sources, with 24h change and a data quality score (BitScore).",
+    5,
+  ),
+  l402("https://llmops-search.fly.dev/search", "LLMOps.Pro web search", "Web search results (titles, URLs, snippets) for a query, as JSON.", 50, "GET", {
+    name: "q",
+    description: "What to search the web for",
+    example: "L402",
+  }),
+];
+
 export const OWN_RESOURCES: BazaarItem[] = [
   // Not ours: a Lightning (x402 lnbtc) seller that the Bazaar does not list (github.com/matbalez/lightning-pi).
   {
