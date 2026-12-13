@@ -9,8 +9,8 @@
 import { bazaarAccepts, searchBazaar } from "./bazaar.js";
 import { formatAssetAmount, formatMicros } from "./chains.js";
 import { ownCatalog } from "./catalog.js";
-import { OWN_RESOURCES } from "./own.js";
-const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "in", "on", "with", "data", "api", "get", "buy", "x402", "me", "my", "latest", "please"]);
+import { L402_RESOURCES, OWN_RESOURCES } from "./own.js";
+const STOP = new Set(["the", "a", "an", "of", "for", "to", "and", "or", "in", "on", "with", "data", "api", "get", "buy", "x402", "me", "my", "latest", "please", "lightning", "sat", "sats", "satoshi"]);
 const ALIASES = { btc: ["bitcoin"], bitcoin: ["btc"], eth: ["ethereum"], ethereum: ["eth"], sol: ["solana"], solana: ["sol"], sec: ["edgar"], disclosure: ["filing"], disclosures: ["filing"] };
 /** Common Japanese words for kinds of data, read as English keywords (the Bazaar's descriptions are in English). */
 const JA = [
@@ -36,6 +36,11 @@ const JA = [
     ["ホルダー", ["holders"]],
     ["残高", ["balance"]],
     ["検索", ["search"]],
+    ["ウェブ検索", ["web", "search"]],
+    ["最安", ["cheapest"]],
+    ["時間単価", ["hour", "price"]],
+    ["単価", ["price"]],
+    ["ビットコイン", ["bitcoin"]],
     ["物価指数", ["index", "inflation", "price"]],
     ["物価", ["inflation", "price", "index"]],
     ["インフレ", ["inflation"]],
@@ -121,13 +126,14 @@ hints = []) {
     const mirror = (i) => !jpycNamed && /^https:\/\/jpyc\.x402jp\.com\//.test(i.resource) && JPYC_MIRRORS.some((m) => new URL(i.resource).pathname === m);
     const found = searched.filter((f) => !mirror(f));
     const source = new Map(found.map((f) => [f, "bazaar"]));
-    // Endpoints the Bazaar does not list (our products' catalogs, then the list in own.ts) are matched with the same
+    // Endpoints the Bazaar does not list (our products' catalogs, then the list in own.ts, then its L402 sellers, only
+    // when the user asked to pay with Lightning) are matched with the same
     // words, after the Bazaar's results. The Bazaar only returns results for the query; these are all of them, so they
     // are offered only when the request is clearly about them: it matches at least two of their words (or, for the
     // JPYC gateway, names JPYC).
     const listed = new Set(found.map((f) => f.resource));
     const others = [];
-    for (const [o, from] of [...catalog.map((c) => [c, "x402jp"]), ...OWN_RESOURCES.map((o) => [o, ownSource(o)])]) {
+    for (const [o, from] of [...catalog.map((c) => [c, "x402jp"]), ...OWN_RESOURCES.map((o) => [o, ownSource(o)]), ...(args.asset?.toUpperCase() === "BTC" ? L402_RESOURCES : []).map((o) => [o, "l402"])]) {
         if (listed.has(o.resource))
             continue;
         const gateway = new URL(o.resource).hostname === "jpyc.x402jp.com";

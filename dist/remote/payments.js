@@ -310,7 +310,8 @@ export async function buyData(params, args, origin, deps) {
         ...(args.body && typeof args.body === "object" && !Array.isArray(args.body) ? Object.values(args.body) : []),
     ].map((v) => String(v).toUpperCase());
     const codeGiven = inputValues.some((v) => TSE.test(v)) || /(?:^|[^0-9A-Za-z])[0-9]{3}[0-9A-Z](?:[^0-9A-Za-z]|$)/.test(args.query);
-    const resolved = codeGiven ? null : await companyForRequest(args.query, deps.fetch);
+    // Japanese stocks are not sold for Lightning, so a Lightning request is never read as naming a company (e.g. "Oracle").
+    const resolved = codeGiven || args.asset === "BTC" ? null : await companyForRequest(args.query, deps.fetch);
     const found = await findCandidates(args, networks, caps, deps.fetch, resolved?.companies.length ? ["japan"] : []);
     // Equally good matches are told apart by the sellers' records: paid through AgentPay402 before, then calls in the
     // last 30 days, then Seller Probe's score.
