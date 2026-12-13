@@ -32,7 +32,7 @@ export function showUserForApproval(family, pay = {}, agent = agentName()) {
         "How to pay",
         `1. Open the approval link and check the amount${pay.asset && pay.chain ? ` (in ${pay.asset} on ${pay.chain})` : ""}, the API and the address you pay to.`,
         family === "lightning"
-            ? "2. With a phone wallet (Wallet of Satoshi, Phoenix, …), scan the QR code on the page with the phone's camera to open the page on the phone. Press Pay, pay in the wallet app, then copy the payment's preimage from its details (Wallet of Satoshi: Advanced) and paste it on the page. Nothing is paid until you pay."
+            ? "2. With a phone wallet (Wallet of Satoshi, Phoenix, …), scan the QR code on the page with the phone's camera to open the page on the phone. Pay in the wallet app from the page, then copy the payment's preimage from its details (Wallet of Satoshi: Advanced) and paste it on the page. Nothing is paid until you pay."
             : "2. Sign in your wallet (Solana: Phantom / Base and Polygon: Rabby or MetaMask). Nothing is paid until you sign.",
         ...(family === "lightning"
             ? [
@@ -112,7 +112,7 @@ export function approvalMessages(t) {
         `1. 承認リンクを開く：${t.approveUrl}`,
         `   金額${t.asset ? `（${t.chain}の${t.asset}）` : ""}、API、払い先のアドレスを確かめます。`,
         ln
-            ? "2. スマホのウォレット（Wallet of Satoshi、Phoenixなど）で払う場合は、ページのQRコードをスマホのカメラで読んでページをスマホで開き、Payを押してウォレットアプリで払います。払ったら、支払いの詳細にあるpreimage（Wallet of Satoshiは「Advanced」）をコピーしてページに貼ります。払うまで何も支払われません。"
+            ? "2. スマホのウォレット（Wallet of Satoshi、Phoenixなど）で払う場合は、ページのQRコードをスマホのカメラで読んでページをスマホで開き、ページからウォレットアプリを開いて払います。払ったら、支払いの詳細にあるpreimage（Wallet of Satoshiは「Advanced」）をコピーしてページに貼ります。払うまで何も支払われません。"
             : "2. ウォレットで署名します（SolanaはPhantom、BaseとPolygonはRabbyかMetaMask）。署名するまで何も支払われません。",
         ...(ln
             ? [
