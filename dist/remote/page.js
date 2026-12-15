@@ -309,6 +309,8 @@ async function passkeyLogin(sdk) {
   }
   if (choice === "new") {
     msg("Create a passkey when your device asks…");
+    // ox offers only P-256 (ES256, alg -7) in pubKeyCredParams: a passkey made with another algorithm could not sign
+    // for the wallet.
     const cred = await sdk.WebAuthnP256.createCredential({
       name: "AgentPay402",
       rp: { id: location.hostname, name: "AgentPay402" },
@@ -329,18 +331,29 @@ async function crossmintPasskeyWallet(sdk) {
   const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
   crossmint.setJwt(session.jwt);
   const wallets = sdk.CrossmintWallets.from(crossmint);
+  // The login passkey (P-256, made on this domain) as the wallet's signer. Crossmint needs its name, id and public key
+  // to use this passkey rather than make a new one.
+  const passkeySigner = {
+    type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y },
+    onSignWithPasskey: async (challenge, credentialId) => {
+      const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || session.passkey.id, rpId: location.hostname, userVerification: "required" });
+      return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
+    },
+  };
   let wallet;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
   if (!wallet) {
     msg("Creating your Crossmint wallet with your passkey…");
     try {
-      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [{ type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y } }] });
+      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkeySigner] });
     } catch (e) {
       // A login Crossmint no longer accepts: log in again next time.
       try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
       throw e;
     }
   }
+  // Sign with the login passkey (the wallet's signer), as Crossmint advises: this domain's rpId and user verification.
+  await wallet.useSigner(passkeySigner);
   return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
 }
 async function crossmintWallet() {
