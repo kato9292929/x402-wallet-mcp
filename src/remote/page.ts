@@ -360,9 +360,20 @@ async function crossmintPasskeyWallet(sdk) {
       throw e;
     }
   }
-  // Sign with the login passkey (the wallet's signer), as Crossmint advises: this domain's rpId and user verification.
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkeySigner };
+}
+// The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
+// (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
+async function usePasskeySigner(wallet, passkeySigner) {
+  const locator = "passkey:" + passkeySigner.id;
+  const list = await wallet.signers().catch(() => []);
+  const mine = list.find((s) => s.locator === locator);
+  if (!mine || (mine.status !== "active" && mine.status !== "success")) {
+    msg("One-time setup: registering your passkey as the wallet's signer (your device asks for it)…");
+    await wallet.useRecoveryMethod(passkeySigner);
+    await wallet.addSigner(passkeySigner);
+  }
   await wallet.useSigner(passkeySigner);
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
 }
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
@@ -420,7 +431,7 @@ $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { evm } = await crossmintWallet();
+    const { wallet, evm, passkeySigner } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -435,8 +446,9 @@ $("cmstart").onclick = async () => {
         throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
       }
     }
+    if (passkeySigner) await usePasskeySigner(wallet, passkeySigner);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
-    // transaction to itself), before its first payment.
+    // transaction to itself), before its first payment. Registering the signer usually deploys it already.
     let setupTx = null;
     const code = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
     if (!code || code === "0x") {
