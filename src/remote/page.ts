@@ -317,6 +317,8 @@ async function passkeyLogin(sdk) {
   }
   if (choice === "new") {
     msg("Create a passkey when your device asks…");
+    // ox offers only P-256 (ES256, alg -7) in pubKeyCredParams: a passkey made with another algorithm could not sign
+    // for the wallet.
     const cred = await sdk.WebAuthnP256.createCredential({
       name: "AgentPay402",
       rp: { id: location.hostname, name: "AgentPay402" },
@@ -337,19 +339,41 @@ async function crossmintPasskeyWallet(sdk) {
   const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
   crossmint.setJwt(session.jwt);
   const wallets = sdk.CrossmintWallets.from(crossmint);
+  // The login passkey (P-256, made on this domain) as the wallet's signer. Crossmint needs its name, id and public key
+  // to use this passkey rather than make a new one.
+  const passkeySigner = {
+    type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y },
+    onSignWithPasskey: async (challenge, credentialId) => {
+      const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || session.passkey.id, rpId: location.hostname, userVerification: "required" });
+      return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
+    },
+  };
   let wallet;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
   if (!wallet) {
     msg("Creating your Crossmint wallet with your passkey…");
     try {
-      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [{ type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y } }] });
+      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkeySigner] });
     } catch (e) {
       // A login Crossmint no longer accepts: log in again next time.
       try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
       throw e;
     }
   }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkeySigner };
+}
+// The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
+// (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
+async function usePasskeySigner(wallet, passkeySigner) {
+  const locator = "passkey:" + passkeySigner.id;
+  const list = await wallet.signers().catch(() => []);
+  const mine = list.find((s) => s.locator === locator);
+  if (!mine || (mine.status !== "active" && mine.status !== "success")) {
+    msg("One-time setup: registering your passkey as the wallet's signer (your device asks for it)…");
+    await wallet.useRecoveryMethod(passkeySigner);
+    await wallet.addSigner(passkeySigner);
+  }
+  await wallet.useSigner(passkeySigner);
 }
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
@@ -407,7 +431,7 @@ $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { evm } = await crossmintWallet();
+    const { wallet, evm, passkeySigner } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -422,8 +446,9 @@ $("cmstart").onclick = async () => {
         throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
       }
     }
+    if (passkeySigner) await usePasskeySigner(wallet, passkeySigner);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
-    // transaction to itself), before its first payment.
+    // transaction to itself), before its first payment. Registering the signer usually deploys it already.
     let setupTx = null;
     const code = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
     if (!code || code === "0x") {
