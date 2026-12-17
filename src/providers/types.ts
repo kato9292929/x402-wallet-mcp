@@ -42,6 +42,12 @@ export interface WalletProvider {
   evmSigner?(): Promise<EvmSigner>;
   solanaSigner?(): Promise<SolanaSigner>;
   x402Client?(): Promise<x402Client>;
+  /**
+   * Signs a plain message with the wallet that pays on `chain` (EIP-191 personal_sign on EVM → 0x hex;
+   * ed25519 on Solana → base58). Used only for the Delivery Receipt re-fetch proof; moves no funds.
+   * Wallets without it skip the re-fetch.
+   */
+  signMessage?(chain: string, message: Uint8Array, info?: { url: string }): Promise<string>;
   /** Called right before a payment is signed, with the URL being paid. */
   beforeSign?(info: { url: string; network?: string; amount?: string; payTo?: string }): void | Promise<void>;
 }

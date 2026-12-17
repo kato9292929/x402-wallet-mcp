@@ -292,7 +292,7 @@ What `make_x402_request` does, in order:
    - with a browser wallet (Phantom), every Solana option goes through a facilitator known to refuse the transactions Phantom signs (`facilitator_incompatible`): a built-in list, plus any facilitator that refused such a payment in the last 7 days. Another option the seller offers (such as Base) is chosen instead when there is one;
    - the seller's Solana address has no account to receive the token (`payto_account_missing`); if the RPC cannot tell, the payment goes ahead with a warning.
 2. **Pay** — sign, record the attempt, send.
-3. **After paying** — find the transfer on chain (the seller's header is only a hint). If the seller took the money but did not deliver, and it publishes Delivery Receipt keys, refetch once with the same payment. A payment is never sent twice.
+3. **After paying** — find the transfer on chain (the seller's header is only a hint). If the seller took the money but did not deliver, and it publishes Delivery Receipt keys, refetch once with the same payment. The refetch carries a proof signed by the paying wallet (Delivery Receipt 0.2.0): with `WALLET_PROVIDER=browser` the approval page asks you to sign a message (no payment); wallets that cannot sign a message (cdp, privy, crossmint, and the remote connector) skip the refetch. A payment is never sent twice.
 
 The result says `fulfilled`, `not_delivered`, `recovered_by_retry`, `blocked` or `rejected_by_seller`, with the transaction, a hash of the body and the receipt. A `blocked` or `rejected_by_seller` result carries a `detail`: what happened, which side the problem is on (wallet, facilitator, seller, or AgentPay402's own check) and what to do next.
 

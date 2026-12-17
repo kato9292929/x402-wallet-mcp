@@ -895,14 +895,22 @@ export class X402Requester {
         }
         else if (chain.settlement === "verified") {
             status = "not_delivered";
-            if (cfg.retryWithReceipt && wk && paymentId) {
+            const signMessage = this.deps.provider?.signMessage?.bind(this.deps.provider);
+            if (cfg.retryWithReceipt && wk && paymentId && !signMessage) {
+                warnings.push("This wallet cannot sign the re-fetch proof the seller requires (Delivery Receipt 0.2.0), so the same payment was not re-sent.");
+            }
+            else if (cfg.retryWithReceipt && wk && paymentId && signMessage) {
                 refetched = true;
+                // The seller binds the proof to the resource it advertised in the 402 (not the query string we sent).
+                const advertised = prep.rawPaymentRequired.resource?.url;
                 const rr = await refetch({
                     url: input.url,
                     paymentHeaders: payment.headers,
                     paymentId,
                     wellKnown: wk,
                     fetch: this.fetchImpl,
+                    resource: typeof advertised === "string" ? advertised : input.url,
+                    signProof: (message) => signMessage(selected.network, message, { url: input.url }),
                 });
                 if (rr.ok) {
                     status = "recovered_by_retry";
