@@ -3,7 +3,7 @@ import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
-import { getAddress, getTypesForEIP712Domain, isAddress, recoverTypedDataAddress, serializeTypedData } from "viem";
+import { getAddress, getTypesForEIP712Domain, isAddress, recoverMessageAddress, recoverTypedDataAddress, serializeTypedData, toHex } from "viem";
 import { address as solAddress, getBase58Encoder, getBase64Decoder, getCompiledTransactionMessageDecoder, getTransactionEncoder, } from "@solana/kit";
 import { onchainUsdcBalance, testnetFundingNotes } from "../balance.js";
 import { BASE, BASE_SEPOLIA, CHAINS, SOLANA, SOLANA_DEVNET, normalizeNetwork } from "../chains.js";
@@ -139,11 +139,7 @@ export class BrowserWalletProvider {
     async solanaSigner() {
         const addr = this.solanaAddress();
         const chain = this.mode === "testnet" ? SOLANA_DEVNET : SOLANA;
-        const pubkey = createPublicKey({
-            key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(getBase58Encoder().encode(addr))]),
-            format: "der",
-            type: "spki",
-        });
+        const pubkey = solanaPublicKey(addr);
         const signOne = async (tx) => {
             const messageBytes = new Uint8Array(tx.messageBytes);
             const session = await this.sessionFor(chain, transferAtomic(messageBytes));
@@ -170,6 +166,44 @@ export class BrowserWalletProvider {
                 return out;
             },
         };
+    }
+    /**
+     * Signs the Delivery Receipt re-fetch proof. The page says it is not a payment; the user approves
+     * and signs the message in the same wallet that paid (personal_sign / Phantom signMessage).
+     */
+    async signMessage(chain, message, info) {
+        const c = normalizeNetwork(chain);
+        if (!this.chains().includes(c))
+            throw new ApprovalError(`This wallet does not pay on ${chain}.`);
+        const session = await this.openSession(c, { url: info?.url ?? "" }, true);
+        await this.waitForApproval(session);
+        if (session.family === "evm") {
+            const address = this.evmAddress();
+            const sig = await this.requestSignature(session, { family: "evm", message: toHex(message) });
+            let recovered;
+            try {
+                recovered = await recoverMessageAddress({ message: { raw: message }, signature: sig });
+            }
+            catch {
+                throw new ApprovalError("The wallet returned an unreadable signature.");
+            }
+            if (getAddress(recovered) !== address)
+                throw new ApprovalError(`The proof was signed by ${recovered}, not ${address}.`);
+            return sig;
+        }
+        const addr = this.solanaAddress();
+        const sigB58 = await this.requestSignature(session, { family: "solana", message: Buffer.from(message).toString("base64") });
+        let sig;
+        try {
+            sig = new Uint8Array(getBase58Encoder().encode(sigB58));
+        }
+        catch {
+            throw new ApprovalError("The wallet returned an unreadable signature.");
+        }
+        if (sig.length !== 64 || !verify(null, message, solanaPublicKey(addr), sig)) {
+            throw new ApprovalError(`The proof was not signed by ${addr}.`);
+        }
+        return sigB58;
     }
     /** Stops the local approval server (tests). */
     async close() {
@@ -199,7 +233,7 @@ export class BrowserWalletProvider {
         }
         return session;
     }
-    async openSession(chain, info) {
+    async openSession(chain, info, proof = false) {
         const { port } = await this.startServer();
         const session = {
             id: randomBytes(8).toString("hex"),
@@ -207,11 +241,14 @@ export class BrowserWalletProvider {
             family: CHAINS[chain].family,
             chain,
             info,
+            proof,
             approved: false,
         };
         this.sessions.set(session.id, session);
         const pageUrl = `http://127.0.0.1:${port}/approve/${session.id}?t=${session.token}`;
-        process.stderr.write(`agentpay402-mcp: approve the payment in your browser wallet: ${pageUrl}\n`);
+        process.stderr.write(proof
+            ? `agentpay402-mcp: sign the re-fetch proof (no payment) in your browser wallet: ${pageUrl}\n`
+            : `agentpay402-mcp: approve the payment in your browser wallet: ${pageUrl}\n`);
         (this.opts.open ?? openInBrowser)(pageUrl);
         return session;
     }
@@ -277,7 +314,7 @@ export class BrowserWalletProvider {
             if (!s || body.t !== s.token)
                 return json(res, 404, { ok: false, error: "expired" });
             if (body.action === "reject") {
-                this.fail(s, new ApprovalError("You rejected the payment. Nothing was signed or paid."));
+                this.fail(s, new ApprovalError(s.proof ? "You declined to sign the re-fetch proof." : "You rejected the payment. Nothing was signed or paid."));
                 return json(res, 200, { ok: true });
             }
             if (body.action === "approve") {
@@ -310,8 +347,16 @@ export class BrowserWalletProvider {
             testnet: chain.testnet,
             to: s.info?.payTo ?? null,
             amount: s.info?.amount !== undefined ? formatUsdc(BigInt(s.info.amount)) : null,
+            proof: !!s.proof,
         };
     }
+}
+function solanaPublicKey(addr) {
+    return createPublicKey({
+        key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(getBase58Encoder().encode(addr))]),
+        format: "der",
+        type: "spki",
+    });
 }
 /** Amount (atomic units) of the SPL `TransferChecked` instruction in a payment transaction. */
 function transferAtomic(messageBytes) {
@@ -472,6 +517,14 @@ $("chain").textContent = d.chainName + " で支払い";
 setFull("to", short(d.to), d.to);
 setFull("from", short(d.address), d.address);
 setFull("url", d.url ? new URL(d.url).pathname : "不明", d.url);
+if (d.proof) {
+  document.querySelector(".lead").textContent = "支払い済みの内容を受け取り直すための本人確認です。支払いは発生しません。";
+  $("amount").textContent = "支払いなし";
+  $("chain").textContent = "支払ったウォレットでメッセージに署名します";
+  $("to").parentElement.hidden = true;
+  $("from").previousElementSibling.textContent = "署名するウォレット";
+  document.querySelector("#approve span").textContent = "署名する";
+}
 $("testnet").hidden = !d.testnet;
 $("devnet").hidden = !(d.testnet && d.family === "solana");
 const msg = (t, cls = "") => { $("msg").textContent = t; $("msg").className = cls; };
@@ -503,6 +556,10 @@ async function connectSolana() {
   const { publicKey } = await sol.connect();
   if (publicKey.toString() !== d.address) throw new Error("Phantom で " + d.address + " を選んでから、もう一度押してください。");
   return async (req) => {
+    if (req.message) {
+      const { signature } = await sol.signMessage(Uint8Array.from(atob(req.message), (c) => c.charCodeAt(0)), "utf8");
+      return b58(signature);
+    }
     const tx = solanaWeb3.VersionedTransaction.deserialize(Uint8Array.from(atob(req.wireTx), (c) => c.charCodeAt(0)));
     const signed = await sol.signTransaction(tx);
     const i = signed.message.staticAccountKeys.findIndex((k) => k.toString() === d.address);
@@ -522,7 +579,10 @@ async function connectEvm() {
     if (e && e.code === 4902 && d.chainParams) await eth.request({ method: "wallet_addEthereumChain", params: [d.chainParams] });
     else throw e;
   }
-  return (req) => eth.request({ method: "eth_signTypedData_v4", params: [acct, req.typedData] });
+  return (req) =>
+    req.message
+      ? eth.request({ method: "personal_sign", params: [req.message, acct] })
+      : eth.request({ method: "eth_signTypedData_v4", params: [acct, req.typedData] });
 }
 $("reject").onclick = async () => { await post({ action: "reject" }); finish("拒否しました。支払いはしていません。このタブは閉じてかまいません。", ""); };
 $("approve").onclick = async () => {
@@ -531,12 +591,12 @@ $("approve").onclick = async () => {
     msg("ウォレットを確認しています…");
     const sign = d.family === "solana" ? await connectSolana() : await connectEvm();
     await post({ action: "approve" });
-    msg("支払いを用意しています…");
+    msg(d.proof ? "署名するメッセージを用意しています…" : "支払いを用意しています…");
     const req = await waitForPayment();
     msg("ウォレットで承認してください…");
     const signature = await sign(req);
     const r = await post({ action: "signature", signature });
-    if (r.ok) finish("署名しました。Claude に戻ってください。このタブは閉じてかまいません。");
+    if (r.ok) finish(d.proof ? "署名しました（支払いはしていません）。Claude に戻ってください。このタブは閉じてかまいません。" : "署名しました。Claude に戻ってください。このタブは閉じてかまいません。");
     else finish("このリンクは期限切れです。", "err");
   } catch (e) {
     $("approve").disabled = false;
