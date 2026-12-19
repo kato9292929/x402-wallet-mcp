@@ -339,41 +339,41 @@ async function crossmintPasskeyWallet(sdk) {
   const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
   crossmint.setJwt(session.jwt);
   const wallets = sdk.CrossmintWallets.from(crossmint);
-  // The login passkey (P-256, made on this domain) as the wallet's signer. Crossmint needs its name, id and public key
-  // to use this passkey rather than make a new one.
-  const passkeySigner = {
-    type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y },
-    onSignWithPasskey: async (challenge, credentialId) => {
-      const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || session.passkey.id, rpId: location.hostname, userVerification: "required" });
-      return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
-    },
+  // The login passkey (P-256, made on this domain): the wallet's recovery method and, once registered, its signer.
+  // Crossmint needs its id, name and public key to use this passkey rather than make a new one.
+  const passkey = { type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y } };
+  // Signing with it, as Crossmint advises: ox WebAuthnP256.sign with this domain's rpId and user verification.
+  const onSignWithPasskey = async (challenge, credentialId) => {
+    const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || passkey.id, rpId: location.hostname, userVerification: "required" });
+    return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
   };
   let wallet;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
   if (!wallet) {
     msg("Creating your Crossmint wallet with your passkey…");
     try {
-      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkeySigner] });
+      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkey] });
     } catch (e) {
       // A login Crossmint no longer accepts: log in again next time.
       try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
       throw e;
     }
   }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkeySigner };
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkey, onSignWithPasskey };
 }
 // The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
 // (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
-async function usePasskeySigner(wallet, passkeySigner) {
-  const locator = "passkey:" + passkeySigner.id;
+async function usePasskeySigner(wallet, passkey, onSignWithPasskey) {
+  const locator = "passkey:" + passkey.id;
   const list = await wallet.signers().catch(() => []);
   const mine = list.find((s) => s.locator === locator);
   if (!mine || (mine.status !== "active" && mine.status !== "success")) {
     msg("One-time setup: registering your passkey as the wallet's signer (your device asks for it)…");
-    await wallet.useRecoveryMethod(passkeySigner);
-    await wallet.addSigner(passkeySigner);
+    // Approved by the same passkey, the wallet's recovery method.
+    await wallet.useRecoveryMethod({ type: "passkey", id: passkey.id, onSignWithPasskey });
+    await wallet.addSigner({ type: "passkey", id: passkey.id, name: passkey.name, publicKey: passkey.publicKey });
   }
-  await wallet.useSigner(passkeySigner);
+  await wallet.useSigner({ type: "passkey", id: passkey.id, onSignWithPasskey });
 }
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
@@ -431,7 +431,7 @@ $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { wallet, evm, passkeySigner } = await crossmintWallet();
+    const { wallet, evm, passkey, onSignWithPasskey } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -446,7 +446,7 @@ $("cmstart").onclick = async () => {
         throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
       }
     }
-    if (passkeySigner) await usePasskeySigner(wallet, passkeySigner);
+    if (passkey) await usePasskeySigner(wallet, passkey, onSignWithPasskey);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
     // transaction to itself), before its first payment. Registering the signer usually deploys it already.
     let setupTx = null;
