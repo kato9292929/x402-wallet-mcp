@@ -19,7 +19,8 @@ export const REMOTE_INSTRUCTIONS = [
     "call. If it returns confirm_input, fill the listed fields from the user's words or ask the user, then call it again. If it returns " +
     "candidates, pick one (ask the user if unclear) and call request_x402_payment with it. When the user asks to pay in JPYC or USDT, set " +
     "asset (JPYC is paid on Polygon, or on Kaia when the seller takes it only there). When the user asks to pay with Lightning (sellers using L402 or x402 lnbtc), set asset BTC: they pay in a wallet app and " +
-    "paste the payment's preimage on the page, or give it to you for submit_lightning_preimage.",
+    "paste the payment's preimage on the page, or give it to you for submit_lightning_preimage. When the user asks to pay on Arbitrum, call " +
+    "request_x402_payment with the API's URL and network arbitrum; never set it otherwise. If get_x402_result returns processing, wait and call it again; never request a second payment.",
   "   To look around first, use list_bazaar_resources with a short query, and get_resource_details to read an endpoint's input schema.",
   "2. Show show_user_ja to a Japanese-speaking user, and show_user to anyone else, exactly as written: it already holds the approval link.",
   "3. After the user says they approved, call get_x402_result and show the data the user paid for first, as it came: the body as a " +

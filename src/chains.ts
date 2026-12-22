@@ -14,6 +14,8 @@ export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
 /** Kaia mainnet (JPYC only). */
 export const KAIA = "eip155:8217";
+/** Arbitrum One: USDC sent through NEAR Intents to sellers that offer it, only when the user asks for Arbitrum. */
+export const ARBITRUM = "eip155:42161";
 /** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
 export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 
@@ -21,9 +23,10 @@ export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 export type Currency = "USD" | "JPY" | "SAT";
 /**
  * How the payer authorizes the transfer: EIP-3009 transferWithAuthorization, Permit2, a Solana TransferChecked,
- * or a BOLT11 invoice paid over Lightning (proved by its preimage).
+ * a BOLT11 invoice paid over Lightning (proved by its preimage), or a plain transfer to a one-time NEAR Intents
+ * deposit address (proved by its transaction).
  */
-export type TransferMethod = "eip3009" | "permit2" | "svm" | "bolt11";
+export type TransferMethod = "eip3009" | "permit2" | "svm" | "bolt11" | "near-intents";
 
 export interface AssetInfo {
   /** The symbol users ask for: USDC, USDT or JPYC. */
@@ -125,6 +128,15 @@ export const CHAINS: Record<string, ChainInfo> = {
     ],
     explorerTx: (h) => `https://kaiascan.io/tx/${h}`,
   },
+  [ARBITRUM]: {
+    caip2: ARBITRUM,
+    name: "Arbitrum",
+    family: "evm",
+    testnet: false,
+    usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    assets: [{ symbol: "USDC", address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6, currency: "USD", transfer: "near-intents" }],
+    explorerTx: (h) => `https://arbiscan.io/tx/${h}`,
+  },
   [LNBTC]: {
     caip2: LNBTC,
     name: "Lightning",
@@ -148,19 +160,22 @@ const V1_NAMES: Record<string, string> = {
   kaia: KAIA,
 };
 
+export type NetworkName = "base" | "solana" | "polygon" | "kaia" | "arbitrum" | "lightning";
+
 /** The networks a user can name (the `network` input): each maps to its mainnet and testnet. */
-export const NETWORK_NAMES: Record<"base" | "solana" | "polygon" | "kaia" | "lightning", string[]> = {
+export const NETWORK_NAMES: Record<NetworkName, string[]> = {
   base: [BASE, BASE_SEPOLIA],
   solana: [SOLANA, SOLANA_DEVNET],
   polygon: [POLYGON],
   kaia: [KAIA],
+  arbitrum: [ARBITRUM],
   lightning: [LNBTC],
 };
 
-/** "base", "solana", "polygon", "kaia" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
-export function networkName(network: string): "base" | "solana" | "polygon" | "kaia" | "lightning" | undefined {
+/** The name for a CAIP-2 network (testnets map to their mainnet's name). */
+export function networkName(network: string): NetworkName | undefined {
   const n = normalizeNetwork(network);
-  return (Object.keys(NETWORK_NAMES) as ("base" | "solana" | "polygon" | "kaia" | "lightning")[]).find((k) => NETWORK_NAMES[k].includes(n));
+  return (Object.keys(NETWORK_NAMES) as NetworkName[]).find((k) => NETWORK_NAMES[k].includes(n));
 }
 
 export function normalizeNetwork(network: string): string {
@@ -194,12 +209,12 @@ export function knownUsdAsset(network: string, asset: string): AssetInfo | undef
   return a?.currency === "USD" ? a : undefined;
 }
 
-/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains. */
+/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains (Arbitrum only on request, so not listed). */
 export function supportedAssetsText(testnet = false): string {
   const by = new Map<string, string[]>();
   for (const c of Object.values(CHAINS)) {
     if (c.testnet !== testnet) continue;
-    for (const a of c.assets) by.set(a.symbol, [...(by.get(a.symbol) ?? []), c.name]);
+    for (const a of c.assets) if (a.transfer !== "near-intents") by.set(a.symbol, [...(by.get(a.symbol) ?? []), c.name]);
   }
   return [...by].map(([s, chains]) => `${s} (${chains.join(", ")})`).join(", ");
 }

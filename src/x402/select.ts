@@ -1,4 +1,5 @@
 import { chainInfo, isTestnet, type NetworkMode } from "../chains.js";
+import { entryProblem, isNearIntents } from "./near-intents.js";
 import { L402_SCHEME, type Requirement } from "./parse.js";
 
 export const NVM_SCHEME = "nvm:erc4337";
@@ -38,6 +39,8 @@ export interface SelectionContext {
    * then payable without asset BTC (still after USDC and the other assets when the seller offers them too).
    */
   lightningAuto?: boolean;
+  /** The user asked to pay on Arbitrum: NEAR Intents options (a transfer from Arbitrum) are payable only then. */
+  nearIntents?: boolean;
 }
 
 /** sandbox-type keys pay testnets only, live-type keys mainnets only. */
@@ -121,6 +124,12 @@ export function evaluate(accepts: Requirement[], ctx: SelectionContext): Candida
         return { requirement: r, usable: false, reason: `the user asked to pay in ${ctx.asset.toUpperCase()}, and this option is ${r.assetInfo.symbol}` };
       }
       if (chain?.family === "evm") {
+        // NEAR Intents: a transfer the user sends and pays gas for, so it is never picked on its own.
+        if (isNearIntents(r)) {
+          if (!ctx.nearIntents) return { requirement: r, usable: false, reason: "paying from Arbitrum through NEAR Intents is used only when the user asks to pay on Arbitrum (network arbitrum)" };
+          const problem = r.assetInfo.transfer === "near-intents" ? entryProblem(r.raw) : `NEAR Intents is paid only in USDC on Arbitrum`;
+          return problem ? { requirement: r, usable: false, reason: problem } : { requirement: r, usable: true };
+        }
         const asked = typeof r.extra?.assetTransferMethod === "string" ? r.extra.assetTransferMethod : "eip3009";
         if (asked !== r.assetInfo.transfer) {
           return {

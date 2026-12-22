@@ -3,6 +3,7 @@ import { CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink, type PendingRecord } from "./payments.js";
 import { agentName } from "../notice.js";
+import { destinationText } from "../x402/near-intents.js";
 import { crossmintFor } from "./crossmint.js";
 
 // Pinned with Subresource Integrity: the page needs web3.js only to hand Phantom a transaction object.
@@ -45,7 +46,9 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     address: rec.payer,
     url: rec.input.url,
     amount: rec.price ?? `${rec.priceUsd} USDC`,
-    to: rec.payTo,
+    to: rec.destination?.recipient ?? rec.payTo,
+    // NEAR Intents: the wallet sends a transfer to a one-time deposit address, which is asked for when the user presses.
+    near: rec.destination ? { receives: destinationText(rec.destination) } : null,
     chainName: chain.name,
     chainId,
     chainParams: chainId ? (CHAIN_PARAMS[chainId] ?? null) : null,
@@ -83,10 +86,21 @@ background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#f
 <p class="lead">${esc(agent.enStart)} wants to pay for this API</p>
 <div class="amount"><b id="amount"></b><span id="chain"></span></div>
 <dl class="rows">
-<div class="r"><dt>Pay to</dt><dd id="to"></dd></div>
+<div class="r"><dt>${rec.destination ? "Seller" : "Pay to"}</dt><dd id="to"></dd></div>
 <div class="r"><dt>From</dt><dd id="from"></dd></div>
 <div class="r"><dt>API</dt><dd id="url"></dd></div>
 </dl>
+${
+  rec.destination
+    ? `<dl class="rows" id="near" style="margin-top:12px" hidden>
+<div class="r"><dt>You send</dt><dd id="nsend"></dd></div>
+<div class="r"><dt>To (one-time deposit address)</dt><dd id="nto"></dd></div>
+<div class="r"><dt>Seller receives</dt><dd id="nrecv"></dd></div>
+<div class="r"><dt>Refunds go to</dt><dd id="nrefund"></dd></div>
+<div class="r"><dt>Send before</dt><dd id="nuntil"></dd></div>
+</dl>`
+    : ""
+}
 <p id="testnet" class="warn" hidden>Testnet: no real money moves.</p>
 ${
   family === "lightning"
@@ -487,9 +501,75 @@ if (d.family === "lightning") {
   // A link that has already ended (paid, rejected or expired, e.g. a tab opened again) says so, with no button to press.
   payLightning().catch((e) => { if (e.status === 410) return finish(e.message, ""); $("approve").hidden = false; $("approve").disabled = false; msg(e.message, "err"); });
 }
+// NEAR Intents: the first press gets the deposit address and shows every detail, the second sends the transfer. The
+// transaction is kept on this device first, so a reload reports the same one and never sends again.
+const NEAR_KEY = "ap402.deposit." + d.id;
+let nearReq = null, nearTx = null;
+if (d.near) {
+  try { nearTx = localStorage.getItem(NEAR_KEY); } catch {}
+  $("amount").textContent = "about " + d.amount;
+  $("approve").querySelector("span").textContent = "Show payment details";
+}
+function showNear(req) {
+  $("amount").textContent = req.amount;
+  $("nsend").textContent = req.amount + " on " + d.chainName;
+  setFull("nto", short(req.depositAddress), req.depositAddress);
+  $("nrecv").textContent = req.sellerReceives;
+  setFull("nrefund", short(req.refundTo) + " on " + d.chainName, req.refundTo);
+  $("nuntil").textContent = new Date(req.deadline).toLocaleTimeString();
+  $("near").hidden = false;
+}
+const keepNear = (v) => { try { v ? localStorage.setItem(NEAR_KEY, v) : localStorage.removeItem(NEAR_KEY); } catch {} };
+async function reportNear() {
+  $("approve").disabled = $("reject").disabled = true;
+  const back = "Go back to " + AGENT + " and say you approved.";
+  msg("Sent. Waiting for the delivery to the seller (about 30 seconds)…");
+  for (let i = 0; i < 5; i++) {
+    let r;
+    try { r = await post("sign", { signature: nearTx }); }
+    catch (e) {
+      // The result was already fetched in the chat, or the link has ended.
+      if (e.status === 410) return finish(e.message, "");
+      r = { status: "processing" };
+    }
+    if (r.status === "fulfilled") return finish("Paid. " + back);
+    if (r.status !== "processing") return finish((r.message || "Result: " + r.status) + " " + back, r.paid === false ? "" : "err");
+    await new Promise((res) => setTimeout(res, 4000));
+  }
+  finish("Sent. The delivery is not finished yet; it is checked again in the chat. Do not send again. " + back, "");
+}
+async function payNear() {
+  if (nearTx) return reportNear();
+  msg("Checking your wallet…");
+  await connectEvm();
+  if (!nearReq) {
+    msg("Getting the deposit address…");
+    nearReq = await post("build", { payer: d.address });
+    showNear(nearReq);
+    if (nearReq.sentTx) { nearTx = nearReq.sentTx; return reportNear(); }
+    $("approve").querySelector("span").textContent = "Send";
+    $("approve").disabled = false;
+    msg("Nothing has been sent yet. Check the details above, then press Send.");
+    return;
+  }
+  if (d.address.toLowerCase() !== nearReq.refundTo.toLowerCase()) throw new Error("Select " + nearReq.refundTo + " in your wallet, then press Send again.");
+  if (nearReq.deadline - Date.now() < 60000) return finish("The time to send has passed. Nothing was sent. Ask " + AGENT + " for a new link.", "err");
+  msg("Confirm the transfer in your wallet…");
+  $("reject").disabled = true;
+  keepNear("asked");
+  try {
+    nearTx = await window.ethereum.request({ method: "eth_sendTransaction", params: [{ from: d.address, to: nearReq.deposit.to, data: nearReq.deposit.data }] });
+  } catch (e) { keepNear(null); $("reject").disabled = false; throw e; }
+  keepNear(nearTx);
+  return reportNear();
+}
+// Reloaded while the wallet was asking: whether it sent is not known here, so this page does not offer to send again.
+if (nearTx === "asked") finish("The transfer may already have been sent: check your wallet's history. Go back to " + AGENT + " and ask for the result. If nothing was sent, ask for a new link.", "");
+else if (d.near && nearTx) reportNear();
 $("approve").onclick = async () => {
   $("approve").disabled = true;
   try {
+    if (d.near) { await payNear(); return; }
     if (d.family === "lightning") { await payLightning(); return; }
     msg("Checking your wallet…");
     const sign = d.family === "solana" ? await connectSolana() : await connectEvm();
