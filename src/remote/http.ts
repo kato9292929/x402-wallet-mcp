@@ -91,9 +91,12 @@ async function registerTools(server: any, params: RemoteParams, origin: string, 
           .optional()
           .describe("Default false. true pays even through a Solana facilitator known to refuse Phantom-signed transactions (for testing it)."),
         network: z
-          .enum(["base", "solana", "polygon", "kaia", "lightning"])
+          .enum(["base", "solana", "polygon", "kaia", "arbitrum", "lightning"])
           .optional()
-          .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
+          .describe(
+            "Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through. arbitrum: only when the user asks to pay on Arbitrum " +
+              "and gives the API's URL; the seller must offer it through NEAR Intents (the user sends USDC on Arbitrum, the seller receives it on another chain)",
+          ),
         asset: z
           .enum(["USDC", "USDT", "JPYC", "BTC"])
           .optional()

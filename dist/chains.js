@@ -13,6 +13,8 @@ export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
 /** Kaia mainnet (JPYC only). */
 export const KAIA = "eip155:8217";
+/** Arbitrum One: USDC sent through NEAR Intents to sellers that offer it, only when the user asks for Arbitrum. */
+export const ARBITRUM = "eip155:42161";
 /** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
 export const LNBTC = "lnbtc:000000000019d6689c085ae165831e93";
 export const CHAINS = {
@@ -86,6 +88,15 @@ export const CHAINS = {
         ],
         explorerTx: (h) => `https://kaiascan.io/tx/${h}`,
     },
+    [ARBITRUM]: {
+        caip2: ARBITRUM,
+        name: "Arbitrum",
+        family: "evm",
+        testnet: false,
+        usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        assets: [{ symbol: "USDC", address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6, currency: "USD", transfer: "near-intents" }],
+        explorerTx: (h) => `https://arbiscan.io/tx/${h}`,
+    },
     [LNBTC]: {
         caip2: LNBTC,
         name: "Lightning",
@@ -113,9 +124,10 @@ export const NETWORK_NAMES = {
     solana: [SOLANA, SOLANA_DEVNET],
     polygon: [POLYGON],
     kaia: [KAIA],
+    arbitrum: [ARBITRUM],
     lightning: [LNBTC],
 };
-/** "base", "solana", "polygon", "kaia" or "lightning" for a CAIP-2 network (testnets map to their mainnet's name). */
+/** The name for a CAIP-2 network (testnets map to their mainnet's name). */
 export function networkName(network) {
     const n = normalizeNetwork(network);
     return Object.keys(NETWORK_NAMES).find((k) => NETWORK_NAMES[k].includes(n));
@@ -146,14 +158,15 @@ export function knownUsdAsset(network, asset) {
     const a = knownAsset(network, asset);
     return a?.currency === "USD" ? a : undefined;
 }
-/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains. */
+/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains (Arbitrum only on request, so not listed). */
 export function supportedAssetsText(testnet = false) {
     const by = new Map();
     for (const c of Object.values(CHAINS)) {
         if (c.testnet !== testnet)
             continue;
         for (const a of c.assets)
-            by.set(a.symbol, [...(by.get(a.symbol) ?? []), c.name]);
+            if (a.transfer !== "near-intents")
+                by.set(a.symbol, [...(by.get(a.symbol) ?? []), c.name]);
     }
     return [...by].map(([s, chains]) => `${s} (${chains.join(", ")})`).join(", ");
 }

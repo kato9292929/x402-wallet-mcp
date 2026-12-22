@@ -16,7 +16,7 @@ import {
   getTransactionEncoder,
 } from "@solana/kit";
 import { getAddress, getTypesForEIP712Domain, recoverTypedDataAddress, serializeTypedData } from "viem";
-import { CHAINS, NETWORK_NAMES, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
+import { ARBITRUM, CHAINS, NETWORK_NAMES, atomicToMicros, formatAssetAmount, formatMicros, parseUsdToMicros, supportedAssetsText, type Currency } from "../chains.js";
 import { preimageMatches } from "../x402/lnbtc.js";
 import { rpcCall } from "../safe/rpc.js";
 import { decide, describeCandidate, exampleConditions, findCandidates, rankByRecord, requestFor, unmatchedWords, type BuyDataArgs } from "../buy.js";
@@ -35,6 +35,23 @@ import {
 } from "../safe/netfail.js";
 import { offerChangedDetail } from "../x402/explain.js";
 import { APPROVAL_NEXT_STEP, RESULT_KEPT_MINUTES, RESULT_NEXT_STEP, agentName, approvalMessages } from "../notice.js";
+import {
+  MIN_DEPOSIT_WINDOW_MS,
+  depositCall,
+  depositState,
+  destinationText,
+  findDeposit,
+  isNearIntents,
+  quoteHeaders,
+  quoteProblem,
+  quotedEntry,
+  sameTerms,
+  tokenExpiry,
+  transferHeaders,
+  type Destination,
+  type EvmRead,
+  type RawEntry,
+} from "../x402/near-intents.js";
 import { L402_SCHEME, describeRequirement } from "../x402/parse.js";
 import { chainReader, checkSmartWalletSignature, type ChainReader } from "./smart-signature.js";
 import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
@@ -95,6 +112,8 @@ export interface PendingRecord {
   createdAt: number;
   expiresAt: number;
   state: "pending" | "signing";
+  /** NEAR Intents: what the seller receives (the amount above is the seller's estimate until the quote). */
+  destination?: Destination;
   /** clientInfo.name of the app that asked (from the MCP session), for naming it on the page. */
   clientName?: string | null;
 }
@@ -130,6 +149,8 @@ const K = {
   successes: () => "ap:ok",
   /** What became of a request (issued, then paid / not), kept after the full result is gone. */
   done: (id: string) => `ap:d:${id}`,
+  /** NEAR Intents: the quote of a request and, once sent, its deposit. Kept until the quote's token expires. */
+  near: (id: string) => `ap:ni:${id}`,
 };
 const DONE_TTL_S = 7 * 24 * 3600;
 
@@ -187,6 +208,8 @@ export interface FlowDeps {
   requesterOverrides?: Partial<ConstructorParameters<typeof X402Requester>[0]>;
   /** Reads a chain for a smart wallet's signature check (tests); default: the network's RPCs. */
   chainReader?: (network: string) => ChainReader;
+  /** Reads the chain a NEAR Intents deposit is sent on (tests); default: the network's RPCs. */
+  evmRead?: EvmRead;
 }
 
 /** A requester with the shared checks, set up for this owner (limits from the URL, 24-hour total from the store). */
@@ -310,6 +333,7 @@ export async function requestPayment(
     symbol,
     createdAt: now,
     expiresAt: now + PENDING_TTL_S * 1000,
+    ...(isNearIntents(sel) ? { destination: sel.extra.destination as Destination } : {}),
     clientName: deps.client?.clientName ?? null,
     state: "pending",
   };
@@ -343,6 +367,13 @@ export async function requestPayment(
         priceUsd: sel.currency === "USD" ? rec.priceUsd : undefined,
         payTo: sel.payTo,
         payer: lightning ? "the Lightning wallet the user pays from on the approval page" : payer || `the ${signWith} wallet the user connects on the approval page`,
+        ...(rec.destination
+          ? {
+              through: "NEAR Intents (1Click)",
+              seller_receives: destinationText(rec.destination),
+              note: "The price is the seller's estimate. The exact amount and the one-time deposit address are shown on the approval page before the user sends.",
+            }
+          : {}),
         ...(lightning
           ? {
               routing_fee: `added by the wallet on top of the price; up to ${configFor(params).perCallMaxFeeSats} sats are counted against the daily limit`,
@@ -363,6 +394,7 @@ export async function requestPayment(
           approveUrl,
           phantomUrl: solana ? phantomBrowseLink(approveUrl, origin) : undefined,
           jpy: sel.currency === "JPY",
+          sellerReceives: rec.destination ? destinationText(rec.destination) : undefined,
           permit2: sel.assetInfo.transfer === "permit2",
           crossmint,
           conditions: opts.conditions,
@@ -404,7 +436,7 @@ export async function buyData(params: RemoteParams, args: BuyDataArgs, origin: s
   const caps = { USD: cap, JPY: parseUsdToMicros(configFor(params).perCallMaxJpy), SAT: parseUsdToMicros(configFor(params).perCallMaxSats) };
   if (args.network === "lightning" && !args.asset) args = { ...args, asset: "BTC" };
   const named = args.network ? NETWORK_NAMES[args.network] : undefined;
-  const networks = new AddressWallet(params).preferredChains().filter((c) => !named || named.includes(c));
+  const networks = new AddressWallet(params).preferredChains().filter((c) => (named ? named.includes(c) : c !== ARBITRUM));
   // A request that names a company listed in Japan (and gives no securities code) is read as being about Japanese
   // stocks: "japan" counts as one of its words. How endpoints are scored is unchanged.
   const TSE = /^[0-9][0-9A-Z]{3}$/;
@@ -587,6 +619,8 @@ export async function getResult(id: string, deps: FlowDeps) {
     const done = r.status === "fulfilled" || r.status === "recovered_by_retry";
     return { request_id: id, ...r, ...(done ? { next_step: RESULT_NEXT_STEP } : {}) };
   }
+  const near = await nearResult(id, deps);
+  if (near) return near;
   const unresolved = await resolveSent(id, deps);
   if (unresolved) return { request_id: id, ...unresolved };
   const p = await deps.store.get<PendingRecord>(K.pending(id));
@@ -683,6 +717,8 @@ export async function submitPreimage(id: string, preimage: string, deps: FlowDep
 export async function rejectPayment(id: string, token: string | null, deps: FlowDeps) {
   const rec = await pendingFor(id, token, deps);
   if (await deps.store.get(K.lock(id))) throw new FlowError("This payment is being processed.", 409);
+  if ((await deps.store.get<NearRecord>(K.near(id)))?.tx) throw new FlowError("The deposit was already sent, so this payment can no longer be rejected.", 409);
+  await deps.store.del(K.near(id));
   await finishWith(
     rec,
     { url: rec.input.url, status: "blocked", blocked_reason: "not_approved", paid: false, message: "The user rejected the payment. Nothing was signed or paid." },
@@ -815,6 +851,7 @@ export async function buildPayment(id: string, token: string | null, deps: FlowD
   if (await deps.store.get(K.lock(id))) throw new FlowError("This payment is being processed.", 409);
   const payer = payerFor(rec, payerFromPage);
   rec = { ...rec, payer, params: paramsWithPayer(rec, payer) };
+  if (rec.destination) return buildDeposit(rec, deps);
 
   // Lightning: one invoice per link. Pressing Pay again, or opening the page on another device, shows the same
   // invoice while it can still be paid, so the invoice paid is the one the page waits for.
@@ -1267,6 +1304,7 @@ async function attachSignature(
 export async function signAndPay(id: string, token: string | null, signature: string, deps: FlowDeps, signedTx?: string, setupTx?: string) {
   const signedAt = Date.now();
   const rec = await pendingFor(id, token, deps);
+  if (rec.destination) return reportDeposit(rec, signature, deps);
   let b = await deps.store.get<BuildRecord>(K.build(id));
   if (!b) throw new FlowError("The payment is not prepared, or too much time has passed. Press again.", 409);
   if (b.family === "lightning") {
@@ -1376,6 +1414,302 @@ export async function signAndPay(id: string, token: string | null, signature: st
     refusal_reason: result.refusal_reason,
     timing: result.timing,
   };
+}
+
+// ------------------------------------------------------------------ NEAR Intents (USDC sent from Arbitrum)
+
+interface NearRecord {
+  rec: PendingRecord;
+  /** The 402's resource, sent back with every payload. */
+  resource: unknown;
+  /** The quoted entry of the second 402: the deposit address, the amount and the token that redeems it. */
+  quoted: RawEntry;
+  quotedAt: number;
+  /** Arbitrum's block when the quote was made: a deposit is looked up from here. */
+  fromBlock: number | null;
+  /** The deposit's transaction, and when it was reported. */
+  tx?: string;
+  sentAt?: number;
+}
+
+/**
+ * How long one try waits for the seller. Longer than a seller's function usually runs (60 seconds): the facilitator accepts
+ * a deposit once, so an answer that comes after we stopped waiting would be lost.
+ */
+const DELIVERY_WAIT_MS = 65_000;
+/** A deposit not seen on chain this long after the quote's deadline was never sent. */
+const DEPOSIT_GONE_MS = 10 * 60_000;
+
+const readEvm = (deps: FlowDeps): EvmRead =>
+  deps.evmRead ?? (async (network, method, params) => (await rpcCall<any>(network, method, params, { attempts: 1, timeoutMs: 8000 })).result);
+
+const nearPrice = (n: NearRecord) => {
+  const asset = CHAINS[n.rec.network].assets.find((a) => a.address.toLowerCase() === String(n.quoted.asset).toLowerCase())!;
+  return { micros: atomicToMicros(BigInt(n.quoted.amount), asset.decimals), text: formatAssetAmount(atomicToMicros(BigInt(n.quoted.amount), asset.decimals), asset) };
+};
+
+/** What the approval page shows and sends. */
+const nearForPage = (n: NearRecord) => ({
+  family: "near-intents",
+  deposit: depositCall(n.quoted),
+  amount: nearPrice(n).text,
+  depositAddress: n.quoted.payTo,
+  sellerReceives: destinationText(n.rec.destination!),
+  recipient: n.rec.destination!.recipient,
+  refundTo: n.rec.payer,
+  deadline: Date.parse(n.quoted.extra.refundDeadline),
+  ...(n.tx ? { sentTx: n.tx } : {}),
+});
+
+/** One quote per link: asks the seller for the deposit address, checks it against what was shown, and keeps it. */
+async function buildDeposit(rec: PendingRecord, deps: FlowDeps) {
+  const lock = `ap:nq:${rec.id}`;
+  if (!(await deps.store.setIfAbsent(lock, 1, 60))) throw new FlowError("The payment is being prepared. Press again in a moment.", 409);
+  try {
+    let prev = await deps.store.get<NearRecord>(K.near(rec.id));
+    if (prev) {
+      // Sent already, but the page did not report it (reloaded, closed): never offer to send again.
+      if (!prev.tx && prev.fromBlock !== null) {
+        const found = await findDeposit(readEvm(deps), prev.quoted, prev.fromBlock).catch(() => null);
+        if (found) prev = await keepDeposit(prev, found, deps);
+      }
+      if (!prev.tx && Date.parse(prev.quoted.extra.refundDeadline) - Date.now() < MIN_DEPOSIT_WINDOW_MS) {
+        throw new FlowError("The time to send has passed. Do not send now. Ask your AI agent for a new link.", 409);
+      }
+      return nearForPage(prev);
+    }
+
+    const requester = await requesterFor(rec.params, deps);
+    const prep = await requester.prepare(rec.input);
+    if (prep.kind === "result") {
+      await finishWith(rec, prep.result, deps);
+      throw new FlowError("Stopped by a check before paying. Nothing was paid. Go back to your AI agent to see why.", 409);
+    }
+    const sel = prep.selected;
+    const stop = async (reason: string, message: string, extra: Record<string, unknown> = {}) => {
+      await finishWith(rec, { url: rec.input.url, status: "blocked", blocked_reason: reason, paid: false, message: `${message} Nothing was paid.`, ...extra }, deps);
+      return new FlowError(`${message} Nothing was paid.`, 409);
+    };
+    // The estimate may move between two 402s; what the seller receives may not.
+    if (sel.network !== rec.network || sel.asset?.toLowerCase() !== rec.asset.toLowerCase() || !sameTerms(sel.extra.destination, rec.destination)) {
+      throw await stop("offer_changed", "The seller's terms changed from what is shown.");
+    }
+
+    // Before asking for a deposit address: enough USDC, and ETH for the gas of the transfer.
+    const read = readEvm(deps);
+    const owner = rec.payer.slice(2).toLowerCase().padStart(64, "0");
+    const [usdc, eth, block] = await Promise.all([
+      read(rec.network, "eth_call", [{ to: rec.asset, data: `0x70a08231${owner}` }, "latest"]).then(BigInt).catch(() => null),
+      read(rec.network, "eth_getBalance", [rec.payer, "latest"]).then(BigInt).catch(() => null),
+      read(rec.network, "eth_blockNumber", []).then(Number).catch(() => null),
+    ]);
+    const chain = CHAINS[rec.network].name;
+    if (usdc !== null && usdc < BigInt(sel.amount!)) {
+      throw new FlowError(`${rec.payer} has ${formatMicros(usdc)} USDC on ${chain}, and this payment needs about ${formatMicros(BigInt(sel.amount!))}. Nothing was paid. Add USDC, then press again.`, 409);
+    }
+    if (eth === 0n) throw new FlowError(`${rec.payer} has no ETH on ${chain} to pay the transaction's gas. Nothing was paid. Add a little ETH, then press again.`, 409);
+
+    const first = sel.raw as RawEntry;
+    const resource = prep.rawPaymentRequired.resource ?? { url: rec.input.url };
+    let answer;
+    try {
+      answer = await requester.exchange(rec.input, quoteHeaders(resource, first, rec.payer), 30_000);
+    } catch (err) {
+      throw new FlowError(`The seller did not answer the request for a deposit address (${(err as Error).message}). Nothing was paid. Press again.`, 502);
+    }
+    const quoted = quotedEntry(answer.paymentRequired?.accepts ?? []);
+    if (!quoted) {
+      const why = answer.paymentRequired?.error ?? sellerError(answer.body.body);
+      throw new FlowError(`The seller did not give a deposit address (HTTP ${answer.status}${why ? `: ${why}` : ""}). Nothing was paid. Press again later.`, 502);
+    }
+    const problem = quoteProblem(first, quoted, Date.now());
+    if (problem) {
+      console.log(`[agentpay402] refused quote for ${rec.id}: ${problem}`);
+      throw await stop("offer_changed", `The seller's quote was refused: ${problem}.`);
+    }
+    const n: NearRecord = { rec, resource, quoted, quotedAt: Date.now(), fromBlock: block };
+    const price = nearPrice(n);
+    // The owner's limits apply to the quoted amount, not to the estimate.
+    try {
+      requester.checkAmount(prep.cfg, price.micros, "USD");
+    } catch (err) {
+      throw await stop("over_cap", (err as Error).message);
+    }
+    n.rec = { ...rec, amount: quoted.amount, price: price.text, priceUsd: formatMicros(price.micros), state: "signing", expiresAt: Date.parse(quoted.extra.refundDeadline) };
+    // Kept before the user sends: without the token in it, a delivered payment could not be redeemed.
+    await deps.store.set(K.near(rec.id), n, nearTtl(n));
+    await deps.store.set(K.pending(rec.id), n.rec, Math.ceil((n.rec.expiresAt - Date.now()) / 1000) + RESULT_TTL_S);
+    return nearForPage(n);
+  } finally {
+    await deps.store.del(lock);
+  }
+}
+
+const nearTtl = (n: NearRecord) => Math.max(3600, Math.ceil((tokenExpiry(n.quoted.extra.operationToken) - Date.now()) / 1000) + 3600);
+
+/** Keeps the deposit's transaction before anything else, and counts it against the 24-hour limit once. */
+async function keepDeposit(n: NearRecord, tx: string, deps: FlowDeps): Promise<NearRecord> {
+  const next: NearRecord = { ...n, tx: tx.toLowerCase(), sentAt: n.sentAt ?? Date.now() };
+  await deps.store.set(K.near(n.rec.id), next, nearTtl(n));
+  if (await deps.store.setIfAbsent(`ap:ns:${n.rec.id}`, 1, nearTtl(n))) await addSpent(deps.store, n.rec.payer, nearPrice(n).micros);
+  return next;
+}
+
+/** The page reports the transaction the wallet sent. Reporting it again only asks for the outcome again. */
+async function reportDeposit(rec: PendingRecord, tx: string, deps: FlowDeps) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) throw new FlowError("Could not read the transaction the wallet returned.");
+  const n = await deps.store.get<NearRecord>(K.near(rec.id));
+  if (!n) throw new FlowError("The payment is not prepared, or too much time has passed.", 409);
+  const r = await redeemDeposit(n.tx === tx.toLowerCase() ? n : await keepDeposit(n, tx, deps), deps);
+  return { status: r.status, paid: r.paid, explorer: r.tx?.explorer ?? null, message: r.message };
+}
+
+/** get_x402_result for a NEAR Intents payment: null when this request has no quote. */
+async function nearResult(id: string, deps: FlowDeps): Promise<Record<string, any> | null> {
+  let n = await deps.store.get<NearRecord>(K.near(id));
+  if (!n) return null;
+  if (!n.tx) {
+    // The page did not report a transaction (it was closed, or the user has not sent yet): the chain tells.
+    let found: string | null | undefined;
+    if (n.fromBlock !== null) found = await findDeposit(readEvm(deps), n.quoted, n.fromBlock).catch(() => undefined);
+    if (found) n = await keepDeposit(n, found, deps);
+    else {
+      const over = Date.now() > Date.parse(n.quoted.extra.refundDeadline) + DEPOSIT_GONE_MS;
+      if (over && found === null) {
+        await deps.store.del(K.near(id));
+        return { request_id: id, status: "expired", paid: false, message: "The time to send passed and no transfer reached the deposit address. Nothing was paid." };
+      }
+      return {
+        request_id: id,
+        status: over ? "processing" : "awaiting_approval",
+        paid: over ? null : undefined,
+        message: over ? "Whether the user sent the deposit could not be read from the chain. Ask again in a minute." : "The user has not sent the payment yet.",
+        expires_at: n.quoted.extra.refundDeadline,
+      };
+    }
+  }
+  const r = await redeemDeposit(n, deps);
+  return { request_id: id, ...r, ...(r.status === "fulfilled" ? { next_step: RESULT_NEXT_STEP } : {}) };
+}
+
+/**
+ * Presents the deposit to the seller: the same quote and transaction every time, never a new transfer. The data comes
+ * once the seller's facilitator has seen the delivery; until then the payment stays "processing".
+ */
+async function redeemDeposit(n: NearRecord, deps: FlowDeps): Promise<Record<string, any>> {
+  const id = n.rec.id;
+  const url = n.rec.input.url;
+  const seller = destinationText(n.rec.destination!);
+  const network = n.rec.network;
+  const details = {
+    deposit_tx: n.tx!,
+    deposit_address: n.quoted.payTo,
+    sent: nearPrice(n).text,
+    seller_receives: seller,
+    refund_to: n.rec.payer,
+    refund_deadline: n.quoted.extra.refundDeadline,
+  };
+  const tx = { network, tx: n.tx!, explorer: CHAINS[network].explorerTx(n.tx!) };
+  const waiting = (message: string, status?: unknown) => ({
+    url,
+    status: "processing",
+    paid: null,
+    tx,
+    near_intents: { ...details, ...(status ? { delivery_status: status } : {}) },
+    message: `${message} Call get_x402_result again in about 20 seconds. Do not request or send another payment for this.`,
+  });
+  const lock = `ap:x:${id}`;
+  if (!(await deps.store.setIfAbsent(lock, 1, 110))) return waiting("The deposit was sent and its delivery is being checked.");
+  try {
+    const done = await deps.store.get<Record<string, any>>(K.result(id));
+    if (done) return done;
+    const finish = async (result: Record<string, any>) => {
+      const now = Date.now();
+      const full: Record<string, any> = {
+        url,
+        tx,
+        ...result,
+        near_intents: { ...details, ...result.near_intents },
+        timing: {
+          quoted_at: new Date(n.quotedAt).toISOString(),
+          sent_at: new Date(n.sentAt!).toISOString(),
+          result_at: new Date(now).toISOString(),
+          seconds_from_send: Math.round((now - n.sentAt!) / 1000),
+        },
+      };
+      if (full.paid === false) await addSpent(deps.store, n.rec.payer, -nearPrice(n).micros);
+      await finishWith(n.rec, full, deps);
+      await deps.store.del(K.near(id));
+      console.log(`[agentpay402] near-intents ${JSON.stringify({ id, status: full.status, paid: full.paid, reason: full.reason, near_intents: full.near_intents, timing: full.timing })}`);
+      return full;
+    };
+    const read = readEvm(deps);
+    const requester = await requesterFor(n.rec.params, deps);
+    let a;
+    try {
+      a = await requester.exchange(n.rec.input, transferHeaders(n.resource, n.quoted, n.tx!), DELIVERY_WAIT_MS);
+    } catch (err) {
+      console.log(`[agentpay402] near-intents ${id}: no answer (${(err as Error).message})`);
+      return Date.now() > tokenExpiry(n.quoted.extra.operationToken) ? finish(undelivered("The seller never answered")) : waiting("The deposit was sent; the seller has not answered yet.");
+    }
+    const receipt = a.receipt as Record<string, any> | undefined;
+    const body = { http_status: a.status, body: a.body.body, content_type: a.body.contentType, encoding: a.body.encoding, truncated: a.body.truncated, body_sha256: a.body.body_sha256 };
+    const payment = receipt ? { payment: { settlement_header: receipt } } : {};
+    const reason = String(receipt?.errorReason ?? "");
+    const settled = receipt?.success === true;
+    if (settled || (a.status >= 200 && a.status < 300)) {
+      const delivered = a.status >= 200 && a.status < 300;
+      const out = receipt?.extra?.destinationTxHash;
+      const seen = await depositState(read, n.quoted, n.tx!);
+      return finish({
+        status: delivered ? "fulfilled" : "not_delivered",
+        ...body,
+        paid: true,
+        settlement: seen === "found" ? "verified" : "unknown",
+        ...payment,
+        near_intents: typeof out === "string" ? { delivery_tx: out, delivery_explorer: CHAINS[n.rec.destination!.network]?.explorerTx(out) } : {},
+        ...(delivered ? {} : { message: `The seller was paid (${seller}) but did not return the data (HTTP ${a.status}).` }),
+      });
+    }
+    function undelivered(what: string) {
+      return { status: "not_delivered", paid: true, message: `${what}. The deposit was sent, and no data was returned.` };
+    }
+    if (reason === "invalid_exact_near_intents_payment_failed") {
+      const status = String(receipt?.extra?.status ?? "");
+      return finish({
+        status: "not_delivered",
+        reason,
+        paid: status !== "REFUNDED",
+        ...payment,
+        near_intents: { delivery_status: status },
+        message:
+          status === "REFUNDED"
+            ? `The delivery to the seller did not go through, and the deposit was returned to ${n.rec.payer} on ${CHAINS[network].name}, less 1Click's refund fee. The seller was not paid.`
+            : `The delivery to the seller did not go through (${status || "unknown"}), and the deposit was not returned automatically. The deposit address and transaction are the proof to take up with NEAR Intents (1Click) support.`,
+      });
+    }
+    const inDoubt = !reason || reason === "settlement_pending" || reason === "invalid_exact_transaction_proof_transaction_not_found";
+    if (!inDoubt) return finish({ ...undelivered(reason === "duplicate_settlement" ? "The seller says this deposit was already used for a delivery" : `The seller refused the deposit (${reason})`), reason, ...body, ...payment });
+
+    // Not final. A transaction that failed or was replaced in the wallet is found on chain.
+    if (reason !== "settlement_pending") {
+      const state = await depositState(read, n.quoted, n.tx!);
+      if (state !== "found" && n.fromBlock !== null) {
+        const other = await findDeposit(read, n.quoted, n.fromBlock).catch(() => undefined);
+        if (other && other.toLowerCase() !== n.tx) {
+          await keepDeposit(n, other, deps);
+          return waiting("The wallet replaced the transaction; the new one is being checked.");
+        }
+        if (other === null && (state === "failed" || Date.now() > Date.parse(n.quoted.extra.refundDeadline) + DEPOSIT_GONE_MS)) {
+          return finish({ status: "no_response", paid: false, settlement: "not_found", message: "The transfer did not go through on chain. Nothing was paid except the transaction's gas." });
+        }
+      }
+    }
+    if (Date.now() > tokenExpiry(n.quoted.extra.operationToken)) return finish(undelivered("The seller did not confirm the delivery in time"));
+    return waiting("The deposit was sent; its delivery to the seller is not finished yet.", receipt?.extra?.status);
+  } finally {
+    await deps.store.del(lock);
+  }
 }
 
 interface SentRecord {

@@ -20,6 +20,7 @@ import { facilitatorIncompatibleDetail, networkAvoidedDetail, payToAccountMissin
 import { lookupProbe, probeHost, probeSummary, reportToProbe } from "../safe/probe.js";
 import { RECEIPT_HEADER, WELL_KNOWN_PATH, parseWellKnown, refetch, verifyReceipt, } from "../safe/receipt-verify.js";
 import { L402_SCHEME, describeRequirement, isMppChallenge, parsePaymentRequired, parseSettleResponse, } from "./parse.js";
+import { isNearIntents } from "./near-intents.js";
 import { NVM_SCHEME, evaluate, selectRequirement } from "./select.js";
 const MAX_BODY_CHARS = 100_000;
 const SDK_LABEL = "x402-wallet-mcp";
@@ -139,6 +140,7 @@ export class X402Requester {
         const chains = [...(this.deps.provider?.chains() ?? []), ...(this.deps.nwc ? [LNBTC] : [])];
         return {
             lightningAuto: !!this.deps.nwc,
+            nearIntents: policy?.nearIntents,
             networkRank: policy?.networkRank,
             avoidFeePayers,
             asset: policy?.asset,
@@ -179,7 +181,7 @@ export class X402Requester {
             if (learned.some((s) => sameHost(s.host) && s.network === r.network))
                 return 0;
             const nn = networkName(r.network);
-            if (nn && nn !== "lightning" && verified.has(nn))
+            if (nn && nn !== "lightning" && nn !== "arbitrum" && verified.has(nn))
                 return 0;
             if (fam === "solana" && feePayer && learned.some((s) => s.feePayer === feePayer))
                 return 0;
@@ -189,7 +191,7 @@ export class X402Requester {
                 return 2;
             return 3;
         };
-        return { networks, asset, avoidFamily: avoid?.family, networkRank };
+        return { networks, asset, avoidFamily: avoid?.family, networkRank, nearIntents: input?.network === "arbitrum" };
     }
     /** Successful payments remembered in the last 30 days. */
     async successes() {
@@ -250,7 +252,8 @@ export class X402Requester {
      * facilitators then reject the payment. Returns the delegate when the wallet that will sign is delegated.
      */
     async delegationOf(selected) {
-        if (this.deps.provider?.id !== "browser" || chainInfo(selected.network)?.family !== "evm")
+        // A NEAR Intents payment is a plain transaction, not a signature checked by USDC.
+        if (this.deps.provider?.id !== "browser" || chainInfo(selected.network)?.family !== "evm" || isNearIntents(selected))
             return null;
         let payer;
         try {
@@ -275,6 +278,18 @@ export class X402Requester {
         if (code !== "0x" && code !== "")
             return { payer, unknown: "the wallet has contract code; whether it can sign this payment is not known" };
         return null;
+    }
+    /** Whether an amount fits the per-payment and 24-hour limits; throws SpendLimitError when not. */
+    checkAmount(cfg, micros, currency) {
+        this.deps.guard.checkAmount(cfg, micros, currency);
+    }
+    /** Sends the request once with payment headers and returns the answer as it came (NEAR Intents' quote and transfer). */
+    async exchange(input, headers, timeoutMs) {
+        const res = await this.fetchImpl(input.url, { ...buildInit(input, headers), signal: AbortSignal.timeout(timeoutMs) });
+        const getHeader = (n) => res.headers.get(n);
+        const body = await readBody(res);
+        const text = body.encoding === "text" ? body.body : undefined;
+        return { status: res.status, body: publicBody(body), paymentRequired: parsePaymentRequired(getHeader, text), receipt: parseSettleResponse(getHeader) };
     }
     /** Fetches the URL without paying and returns the parsed 402 (if any). */
     async probe(input) {

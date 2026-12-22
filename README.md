@@ -46,6 +46,7 @@ This one URL pays on Solana, Base, Polygon and Kaia, in these assets:
 | USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
 | USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
 | JPYC | Polygon, Kaia | counted against its own limits, in JPYC. Kaia is used when the seller takes JPYC only there (the same contract and EIP-712 domain `JPY Coin` / `1`, simulated on Kaia before it was listed) |
+| USDC | Arbitrum, through NEAR Intents (1Click) | only when the user asks to pay on Arbitrum and the seller offers it (x402 `exact`, `assetDeliveryMethod: near-intents`). The user sends one USDC transfer to a one-time deposit address (gas paid by the user), and the seller receives USDC on another chain. The approval page shows the deposit amount and address, what the seller receives, the refund address and the deadline before the wallet asks. The limits apply to the deposit amount. No real payment has been confirmed yet |
 | BTC | Lightning (L402, and x402 `lnbtc`; mainnet) | only when the user asks to pay with Lightning, never picked on its own. The user opens the approval page on the phone (it shows a QR code to scan with the camera), pays in a wallet app, and pastes the payment's preimage on the page (or gives it to Claude, `submit_lightning_preimage`). Confirmed with a real payment from Wallet of Satoshi; connecting an NWC / WebLN wallet is not offered until it is confirmed. Routing fees are added on top; no refunds |
 
 Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon and Kaia ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
@@ -55,7 +56,7 @@ You pick the wallet on the approval page. The URL can also carry settings, all o
 | Parameter | Meaning | Default |
 | - | - | - |
 | `solana` | Your Phantom address, so payments are counted per wallet | chosen on the approval page |
-| `base` | Your Rabby / MetaMask address (pays on Base, Polygon and Kaia) | chosen on the approval page |
+| `base` | Your Rabby / MetaMask address (pays on Base, Polygon, Kaia and Arbitrum) | chosen on the approval page |
 | `network` | `mainnet` or `testnet` (Base Sepolia / Solana Devnet) | `mainnet` |
 | `max` | Per-payment limit in USD (can only be lowered) | `0.20` |
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |

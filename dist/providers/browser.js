@@ -426,6 +426,13 @@ export const CHAIN_PARAMS = {
         rpcUrls: ["https://polygon-rpc.com"],
         blockExplorerUrls: ["https://polygonscan.com"],
     },
+    42161: {
+        chainId: "0xa4b1",
+        chainName: "Arbitrum One",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: ["https://arb1.arbitrum.io/rpc"],
+        blockExplorerUrls: ["https://arbiscan.io"],
+    },
     8217: {
         chainId: "0x2019",
         chainName: "Kaia",

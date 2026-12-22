@@ -90,6 +90,8 @@ export const NOTICE_JA = noticeJa(false);
  * then the notice. Claude shows it as written; nothing is translated or put together by the model.
  */
 export function approvalMessages(t) {
+    if (t.sellerReceives)
+        return nearIntentsMessages(t, t.sellerReceives);
     const ln = t.family === "lightning";
     const agent = t.agent ?? agentName();
     const en = showUserForApproval(t.family, { asset: t.asset, chain: t.chain, jpy: t.jpy, permit2: t.permit2, crossmint: t.crossmint }, agent)
@@ -144,6 +146,40 @@ export function approvalMessages(t) {
         noticeJa(ln),
     ].join("\n");
     return { en: enOut, ja };
+}
+/** The same for NEAR Intents: the user sends a transfer from Arbitrum instead of signing. */
+function nearIntentsMessages(t, receives) {
+    const agent = t.agent ?? agentName();
+    const receivesJa = receives.replace(/^(.+) on (.+)$/, "$2の$1");
+    const en = [
+        `Approval link to pay about ${t.price} on ${t.chain}. The seller receives ${receives}. Nothing has been paid yet.`,
+        "",
+        "How to pay",
+        `1. Open the approval link: ${t.approveUrl}`,
+        "   Press the button and connect Rabby or MetaMask. The page shows the exact amount, the one-time deposit address, what the seller receives, where a refund goes and the deadline.",
+        `2. Check them, press Send, and confirm the transfer in your wallet (USDC on ${t.chain}; you pay its gas in ETH). Nothing is paid until you send.`,
+        "   The payment goes through NEAR Intents (1Click), which delivers it to the seller. If the delivery does not go through, 1Click refunds your wallet, less a fee.",
+        `3. Come back here and say "approved". ${agent.enStart} then fetches the result and shows you the data. The delivery usually takes about 30 seconds.`,
+        `   The result is kept for ${RESULT_KEPT_MINUTES} minutes only, so come back soon.`,
+        "Open the link within 5 minutes. Send only once.",
+        "",
+        notice(false).replace("Payments go directly from your wallet to the seller on chain.", "Your wallet sends to 1Click's deposit address on chain, and 1Click pays the seller."),
+    ].join("\n");
+    const ja = [
+        `約${t.price}（${t.chain}）を払う承認リンクです。sellerは${receivesJa}を受け取ります。まだ何も決済されていません。`,
+        "",
+        "払い方",
+        `1. 承認リンクを開く：${t.approveUrl}`,
+        "   ボタンを押してRabbyかMetaMaskをつなぐと、正確な金額、1回限りの入金先、sellerが受け取る額、返金先、期限が出ます。",
+        `2. 内容を確かめて「Send」を押し、ウォレットで送金を承認します（${t.chain}のUSDC。ガス代のETHはあなたの負担です）。送るまで何も支払われません。`,
+        "   支払いはNEAR Intents（1Click）を通ってsellerに届きます。届けられなかった場合は、手数料を引いた額が1Clickからあなたのウォレットに戻ります。",
+        `3. ここに戻って「承認した」と送ってください。${agent.ja}が結果を取ってきて、データを表示します。届くまで、ふつう30秒ほどかかります。`,
+        `   結果は${RESULT_KEPT_MINUTES}分しか残らないので、早めに戻ってきてください。`,
+        "リンクは5分以内に開いてください。送るのは1回だけです。",
+        "",
+        noticeJa(false).replace("支払いは、あなたのウォレットからsellerへ、直接チェーン上で送られます。", "あなたのウォレットから1Clickの入金先へチェーン上で送り、1Clickがsellerに払います。"),
+    ].join("\n");
+    return { en, ja };
 }
 /** What Claude does with an approval: show the fixed text as is. */
 export const APPROVAL_NEXT_STEP = "Show show_user_ja to a user who writes in Japanese, and show_user to anyone else, exactly as written: add nothing before or after it. " +
