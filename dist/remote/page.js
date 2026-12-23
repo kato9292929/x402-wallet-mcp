@@ -120,7 +120,7 @@ ${family === "lightning"
 <div id="cmfund" hidden style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;text-align:left">
 <p id="cmfundhow" style="margin:0 0 10px;font-size:14px;line-height:1.6"></p>
 <div id="cmaddr" style="font:13px/1.6 ui-monospace,monospace;word-break:break-all;user-select:all"></div>
-<div class="btns" style="margin-top:10px"><button id="cmcopy" style="flex:1">Copy address</button></div>
+<div class="btns" style="margin-top:10px"><button id="cmcopy" style="flex:1;background:transparent;color:var(--ink);border:1px solid var(--line)">Copy address</button></div>
 </div>
 <div id="cmlogin" hidden style="margin-top:10px">
 <input id="cmemail" type="email" placeholder="Your email (Crossmint sends a code)" autocomplete="email" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
