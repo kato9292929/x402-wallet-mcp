@@ -350,8 +350,8 @@ async function passkeyLogin(sdk) {
 }
 async function crossmintPasskeyWallet(sdk) {
   const session = cmSession() || (await passkeyLogin(sdk));
-  const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
-  crossmint.setJwt(session.jwt);
+  // The JWT goes in here: setJwt would return a new object and leave this one without a login.
+  const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey, jwt: session.jwt });
   const wallets = sdk.CrossmintWallets.from(crossmint);
   // The login passkey (P-256, made on this domain): the wallet's recovery method and, once registered, its signer.
   // Crossmint needs its id, name and public key to use this passkey rather than make a new one.
@@ -412,8 +412,7 @@ async function crossmintWallet() {
     if (!jwt) throw new Error("Crossmint login failed. Nothing was paid.");
     if (m.user && m.user.email) email = m.user.email;
   }
-  crossmint.setJwt(jwt);
-  const wallets = sdk.CrossmintWallets.from(crossmint);
+  const wallets = sdk.CrossmintWallets.from(crossmint.setJwt(jwt));
   const options = {
     callbacks: {
       onAuthRequired: async (_type, _locator, needsAuth, sendOtp, verifyOtp, reject) => {
