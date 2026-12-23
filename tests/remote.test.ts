@@ -286,6 +286,9 @@ describe("remote: approval flow (Base)", () => {
       const html = approvalPage(rec, ORIGIN);
       expect(html).toContain("createCrossmint({ apiKey: d.crossmint.apiKey, jwt: session.jwt })");
       expect(html).not.toMatch(/^\s*crossmint\.setJwt\(/m);
+      // A new wallet without funds is the normal next step: celebrated, with the address to send to, not an error.
+      expect(html).toContain("fundWallet(addr, created);");
+      expect(html).not.toContain("does not hold enough");
     } finally {
       if (before === undefined) delete process.env.CROSSMINT_CLIENT_API_KEY_STAGING;
       else process.env.CROSSMINT_CLIENT_API_KEY_STAGING = before;
