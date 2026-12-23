@@ -348,7 +348,7 @@ async function crossmintPasskeyWallet(sdk) {
   // The JWT goes in here: setJwt would return a new object and leave this one without a login.
   const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey, jwt: session.jwt });
   const wallets = sdk.CrossmintWallets.from(crossmint);
-  // The login passkey (P-256, made on this domain): the wallet's recovery method and, once registered, its signer.
+  // The login passkey (P-256, made on this domain): the wallet's recovery method and its signer.
   // Crossmint needs its id, name and public key to use this passkey rather than make a new one.
   const passkey = { type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y } };
   // Signing with it, as Crossmint advises: ox WebAuthnP256.sign with this domain's rpId and user verification.
@@ -371,20 +371,9 @@ async function crossmintPasskeyWallet(sdk) {
   }
   return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), created, passkey, onSignWithPasskey };
 }
-// The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
-// (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
-async function usePasskeySigner(wallet, passkey, onSignWithPasskey) {
-  const locator = "passkey:" + passkey.id;
-  const list = await wallet.signers().catch(() => []);
-  const mine = list.find((s) => s.locator === locator);
-  if (!mine || (mine.status !== "active" && mine.status !== "success")) {
-    msg("One-time setup: registering your passkey as the wallet's signer (your device asks for it)…");
-    // Approved by the same passkey, the wallet's recovery method.
-    await wallet.useRecoveryMethod({ type: "passkey", id: passkey.id, onSignWithPasskey });
-    await wallet.addSigner({ type: "passkey", id: passkey.id, name: passkey.name, publicKey: passkey.publicKey });
-  }
-  await wallet.useSigner({ type: "passkey", id: passkey.id, onSignWithPasskey });
-}
+// The login passkey is the wallet's admin (its recovery method). It signs as it is: Crossmint refuses to register the
+// admin as a delegated signer too ("The wallet admin signer cannot be added as a delegated signer").
+const usePasskeySigner = (evm, passkey, onSignWithPasskey) => evm.useSigner({ type: "passkey", id: passkey.id, onSignWithPasskey });
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
   if (d.crossmint.auth === "passkey") return crossmintPasskeyWallet(sdk);
@@ -457,7 +446,7 @@ $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { wallet, evm, created, passkey, onSignWithPasskey } = await crossmintWallet();
+    const { evm, created, passkey, onSignWithPasskey } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -474,9 +463,9 @@ $("cmstart").onclick = async () => {
       }
     }
     $("cmfund").hidden = true;
-    if (passkey) await usePasskeySigner(wallet, passkey, onSignWithPasskey);
+    if (passkey) await usePasskeySigner(evm, passkey, onSignWithPasskey);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
-    // transaction to itself), before its first payment. Registering the signer usually deploys it already.
+    // transaction to itself), before its first payment.
     let setupTx = null;
     const code = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
     if (!code || code === "0x") {

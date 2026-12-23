@@ -287,6 +287,9 @@ describe("remote: approval flow (Base)", () => {
       expect(html).toContain("createCrossmint({ apiKey: d.crossmint.apiKey, jwt: session.jwt })");
       expect(html).not.toMatch(/^\s*crossmint\.setJwt\(/m);
       // A new wallet without funds is the normal next step: celebrated, with the address to send to, not an error.
+      // The admin passkey signs as it is: Crossmint refuses to register it as a delegated signer.
+      expect(html).not.toContain("addSigner(");
+      expect(html).toContain("evm.useSigner({ type: \"passkey\", id: passkey.id, onSignWithPasskey })");
       expect(html).toContain("fundWallet(addr, created);");
       expect(html).not.toContain("does not hold enough");
     } finally {
