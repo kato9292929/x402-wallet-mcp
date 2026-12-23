@@ -127,6 +127,11 @@ ${
 <p class="lead" style="margin:0 0 6px">Crossmint wallet with a passkey. AgentPay402 keeps only the passkey's public key: no email.</p>
 <div class="btns" style="margin-top:0"><button id="cmpkuse"><span>Use my passkey</span></button><button id="cmpknew"><span>Create a passkey (first time)</span></button></div>
 </div>
+<div id="cmfund" hidden style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;text-align:left">
+<p id="cmfundhow" style="margin:0 0 10px;font-size:14px;line-height:1.6"></p>
+<div id="cmaddr" style="font:13px/1.6 ui-monospace,monospace;word-break:break-all;user-select:all"></div>
+<div class="btns" style="margin-top:10px"><button id="cmcopy" style="flex:1">Copy address</button></div>
+</div>
 <div id="cmlogin" hidden style="margin-top:10px">
 <input id="cmemail" type="email" placeholder="Your email (Crossmint sends a code)" autocomplete="email" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
 <div class="btns"><button id="cmsend"><span>Send code</span></button></div>
@@ -361,19 +366,20 @@ async function crossmintPasskeyWallet(sdk) {
     const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || passkey.id, rpId: location.hostname, userVerification: "required" });
     return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
   };
-  let wallet;
+  let wallet, created = false;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
   if (!wallet) {
     msg("Creating your Crossmint wallet with your passkey…");
     try {
       wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkey] });
+      created = true;
     } catch (e) {
       // A login Crossmint no longer accepts: log in again next time.
       try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
       throw e;
     }
   }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkey, onSignWithPasskey };
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), created, passkey, onSignWithPasskey };
 }
 // The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
 // (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
@@ -426,7 +432,7 @@ async function crossmintWallet() {
       },
     },
   };
-  let wallet;
+  let wallet, created = false;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain, options }); } catch { wallet = null; }
   if (!wallet) {
     $("cmsignerrow").hidden = false;
@@ -436,15 +442,32 @@ async function crossmintWallet() {
     const recovery = kind === "email" ? { type: "email", email } : { type: "passkey", name: "AgentPay402" };
     msg(kind === "passkey" ? "Create a passkey when your browser asks…" : "Creating your wallet…");
     wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [recovery], options });
+    created = true;
     $("cmsignerrow").hidden = true;
   }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), created };
+}
+// A wallet without enough to pay is the normal next step, not a failure: where to send, with the address to copy. A
+// wallet made just now is celebrated.
+function fundWallet(addr, created) {
+  const token = d.amount.split(" ").pop();
+  $("cmfundhow").textContent = "Next: send " + token + " on " + d.chainName + " to this address (at least " + d.amount + "), then press the Crossmint button again. If this link has expired by then, ask " + AGENT + " for a new one.";
+  $("cmaddr").textContent = addr;
+  $("cmcopy").textContent = "Copy address";
+  $("cmcopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(addr); $("cmcopy").textContent = "Copied"; }
+    catch { getSelection().selectAllChildren($("cmaddr")); }
+  };
+  $("cmfund").hidden = false;
+  $("cmstart").disabled = $("approve").disabled = false;
+  msg(created ? "Your Crossmint wallet is ready!" : "Your Crossmint wallet needs " + token + " first. Nothing was paid.");
+  if (created) celebrate();
 }
 $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { wallet, evm, passkey, onSignWithPasskey } = await crossmintWallet();
+    const { wallet, evm, created, passkey, onSignWithPasskey } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -456,9 +479,11 @@ $("cmstart").onclick = async () => {
         functionName: "balanceOf", args: [addr],
       }).catch(() => null);
       if (bal !== null && BigInt(bal) < BigInt(d.crossmint.amountAtomic)) {
-        throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
+        fundWallet(addr, created);
+        return;
       }
     }
+    $("cmfund").hidden = true;
     if (passkey) await usePasskeySigner(wallet, passkey, onSignWithPasskey);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
     // transaction to itself), before its first payment. Registering the signer usually deploys it already.
