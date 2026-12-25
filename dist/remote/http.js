@@ -4,7 +4,9 @@ import { VERSION } from "../server.js";
 import { registerReadOnlyTools, requestShape, ResultError, run } from "../tools.js";
 import { resultView } from "./result-view.js";
 import { PaymentError } from "../x402/request.js";
+import { BASE } from "../chains.js";
 import { messagePage, approvalPage } from "./page.js";
+import { walletPage } from "./wallet-page.js";
 import { crossmintFor, jwks, loginWithPasskey, passkeyChallenge, PasskeyError, registerPasskey } from "./crossmint.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
 import { clientNameOf, clientCountKey, clientNamesKey, clientOf, countClientName, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
@@ -17,6 +19,8 @@ import { AddressWallet } from "./wallet.js";
  *   /api/mcp                       MCP (Streamable HTTP)
  *   /approve/<id>?t=<token>        approval page
  *   /api/approve/<id>/<action>     build | sign | reject (called by the page)
+ *   /wallet                        the user's Crossmint wallet: balance, and sending it elsewhere
+ *   /api/wallet/<action>           passkey-challenge | passkey-login (called by that page)
  */
 /** A purchase's result as shown: the formatted data only for a delivered one (the record in structuredContent). */
 function viewOf(out) {
@@ -253,6 +257,46 @@ export async function handleApproveAction(req, id, action) {
             return json({ error: err.message }, err.status);
         if (err instanceof PaymentError)
             return json({ error: err.message }, 502);
+        console.error("[agentpay402]", err);
+        return json({ error: "Something went wrong." }, 500);
+    }
+}
+/** The wallet page: opens the user's own Crossmint wallet with its passkey. It holds nothing and takes no input. */
+export async function handleWalletPage() {
+    const cm = crossmintFor(BASE);
+    if (!cm)
+        return new Response(messagePage("Not available", "Crossmint wallets are not set up on this server."), { status: 404, headers: htmlHeaders });
+    return new Response(walletPage(cm), { headers: htmlHeaders });
+}
+/** What a login challenge asked from the wallet page is bound to, in place of an approval link's id. */
+const WALLET_PAGE = "wallet-page";
+/** The wallet page's passkey login. The transfer itself goes from the browser to Crossmint, signed by the passkey. */
+export async function handleWalletAction(req, action) {
+    let body;
+    try {
+        body = (await req.json()) ?? {};
+    }
+    catch {
+        return json({ error: "bad request" }, 400);
+    }
+    const cm = crossmintFor(BASE);
+    if (!cm || cm.auth !== "passkey")
+        return json({ error: "Crossmint wallets are not set up on this server." }, 404);
+    const { store } = await deps();
+    try {
+        // No approval link stands in front of this page, so calls are limited per IP address.
+        const rate = await takeCall(store, clientOf(req));
+        if (!rate.ok)
+            return json({ error: `Too many tries. Wait ${Math.ceil(rate.retryAfterS / 60)} minutes, then try again.` }, 429);
+        if (action === "passkey-challenge")
+            return json(await passkeyChallenge(store, WALLET_PAGE));
+        if (action === "passkey-login")
+            return json(await loginWithPasskey(store, cm.env, WALLET_PAGE, getPublicOrigin(req), body.passkey ?? {}));
+        return json({ error: "unknown action" }, 404);
+    }
+    catch (err) {
+        if (err instanceof PasskeyError)
+            return json({ error: err.message }, err.status);
         console.error("[agentpay402]", err);
         return json({ error: "Something went wrong." }, 500);
     }
