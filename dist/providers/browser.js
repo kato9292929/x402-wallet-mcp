@@ -393,7 +393,7 @@ button{flex:1;font:inherit;font-size:16px;font-weight:500;padding:13px;border-ra
 #reject{background:transparent;color:var(--ink);border:1px solid var(--line)}#reject:hover{border-color:rgba(255,255,255,.3)}
 #approve{font-weight:600;letter-spacing:.01em;border:1.5px solid transparent;
 background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
-#approve span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#approve span{color:#fff}
 #approve:hover{background:linear-gradient(#232327,#232327) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
 button:disabled{opacity:.4;cursor:default}
 #msg{min-height:20px;margin:14px 0 0;text-align:center;font-size:14px;line-height:1.6;color:var(--muted)}

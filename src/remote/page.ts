@@ -72,10 +72,10 @@ ${APPROVAL_FONTS}
 <style>${APPROVAL_CSS}
 #approve{flex:2}
 .btnlink{flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
-/* Every button the user presses to go ahead looks like Sign: the rainbow edge and text. */
+/* Every button the user presses to go ahead looks like Sign: a rainbow edge with plain white text. */
 #lnopen,#lnsend,#cmstart,#cmsend,#cmverify,#cmotpok{font-weight:600;letter-spacing:.01em;color:var(--ink);border:1.5px solid transparent;
 background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
-#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{color:#fff}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
 #msg.paid{font-weight:600;font-size:16px;background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -171,7 +171,7 @@ if (d.phantom) { $("applink").href = d.phantom; $("applink").hidden = false; }
 const msg = (t, cls = "") => { $("msg").textContent = t; $("msg").className = cls; };
 const finish = (t, cls = "ok") => {
   msg(t, cls);
-  $("approve").disabled = $("reject").disabled = true;
+  for (const id of ["approve", "reject", "cmstart"]) if ($(id)) $(id).disabled = true;
   if (cls === "ok") celebrate();
 };
 // Paid: the message in the rainbow, a short burst of confetti (none when the device asks for reduced motion).
