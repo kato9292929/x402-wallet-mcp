@@ -4,7 +4,9 @@ import { VERSION } from "../server.js";
 import { registerReadOnlyTools, requestShape, ResultError, run } from "../tools.js";
 import { resultView } from "./result-view.js";
 import { PaymentError } from "../x402/request.js";
+import { BASE } from "../chains.js";
 import { messagePage, approvalPage } from "./page.js";
+import { walletPage } from "./wallet-page.js";
 import { crossmintFor, jwks, loginWithPasskey, passkeyChallenge, PasskeyError, registerPasskey } from "./crossmint.js";
 import { REMOTE_INSTRUCTIONS } from "../instructions.js";
 import { clientNameOf, clientCountKey, clientNamesKey, clientOf, countClientName, isInitialize, newSessionId, legacyStatKey, rateLimitedResult, statKey, takeCall, takeSession } from "./limits.js";
@@ -17,6 +19,8 @@ import { AddressWallet } from "./wallet.js";
  *   /api/mcp                       MCP (Streamable HTTP)
  *   /approve/<id>?t=<token>        approval page
  *   /api/approve/<id>/<action>     build | sign | reject (called by the page)
+ *   /wallet                        the user's Crossmint wallet: balance, and sending it elsewhere
+ *   /api/wallet/<action>           passkey-challenge | passkey-login (called by that page)
  */
 /** A purchase's result as shown: the formatted data only for a delivered one (the record in structuredContent). */
 function viewOf(out) {
@@ -50,8 +54,8 @@ async function registerTools(server, params, origin, d) {
         title: "Request an x402 payment (approval link)",
         description: "Use to buy one response from a paid API once the endpoint is known (to go from a description of the data to a link in one call, use " +
             "buy_data). Starts a payment for the x402 API and returns an approval link. Nothing is paid until the user opens the link and signs in " +
-            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base, Polygon and Kaia). It pays USDC (Base, Solana, Polygon), USDT (Solana, Polygon), " +
-            "JPYC (Polygon, Kaia) and, only when the user asks to pay with Lightning (asset BTC), BTC over Lightning (L402, or x402 lnbtc; the user pays the invoice in a wallet app and pastes its preimage). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
+            "their own wallet (Phantom on Solana, Rabby / MetaMask on Base, Polygon, Kaia and Avalanche). It pays USDC (Base, Solana, Polygon, Avalanche), USDT (Solana, Polygon), " +
+            "JPYC (Polygon, Kaia, Avalanche) and, only when the user asks to pay with Lightning (asset BTC), BTC over Lightning (L402, or x402 lnbtc; the user pays the invoice in a wallet app and pastes its preimage). First it runs every pre-payment check: the owner's per-payment and 24-hour limits (USD assets and JPYC are counted " +
             "apart, JPYC in JPYC), the seller's Seller Probe record, required input, the Bazaar price, networks the seller refused recently, a Solana " +
             "facilitator known to refuse Phantom-signed transactions (facilitator_incompatible) and whether the seller's Solana address can " +
             "receive the token (payto_account_missing); if one fails it returns status `blocked` with the reason, a `detail` to explain to the " +
@@ -59,7 +63,7 @@ async function registerTools(server, params, origin, d) {
             "payment.sign_with (the wallet to sign in), phantom_app_url for Solana (to approve on a phone in the Phantom app), request_id, " +
             "expires_at (5 minutes), and show_user (English) and show_user_ja (Japanese): the complete text for the user, with the approval link in " +
             "it (how to pay, that the result is kept 30 minutes, and the notice with the terms link), to show exactly as written. " +
-            "Any connection pays on Solana, Base and Polygon. Show the user the text in their language as written, then call get_x402_result with request_id " +
+            "Any connection pays on Solana, Base, Polygon, Kaia and Avalanche. Show the user the text in their language as written, then call get_x402_result with request_id " +
             "after the user says they approved. This tool moves no money itself: the payment happens only when the user signs the approval link in their own wallet.",
         inputSchema: {
             ...requestShape,
@@ -68,9 +72,10 @@ async function registerTools(server, params, origin, d) {
                 .optional()
                 .describe("Default false. true pays even through a Solana facilitator known to refuse Phantom-signed transactions (for testing it)."),
             network: z
-                .enum(["base", "solana", "polygon", "kaia", "lightning"])
+                .enum(["base", "solana", "polygon", "kaia", "avalanche", "arbitrum", "lightning"])
                 .optional()
-                .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
+                .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through. arbitrum: only when the user asks to pay on Arbitrum " +
+                "and gives the API's URL; the seller must offer it through NEAR Intents (the user sends USDC on Arbitrum, the seller receives it on another chain)"),
             asset: z
                 .enum(["USDC", "USDT", "JPYC", "BTC"])
                 .optional()
@@ -119,7 +124,7 @@ async function registerTools(server, params, origin, d) {
                 .describe('Values for path parameters of the endpoint, e.g. {"ticker": "6339"} for /osd/catalyst/{ticker}'),
             max_price_usd: z.string().optional().describe('Highest price per request to consider, e.g. "0.02" (never above the owner\'s limit)'),
             network: z
-                .enum(["base", "solana", "polygon", "kaia", "lightning"])
+                .enum(["base", "solana", "polygon", "kaia", "avalanche", "lightning"])
                 .optional()
                 .describe("Pay on this network only. Omit to let AgentPay402 pick the network the payment is known to go through"),
             asset: z
@@ -252,6 +257,46 @@ export async function handleApproveAction(req, id, action) {
             return json({ error: err.message }, err.status);
         if (err instanceof PaymentError)
             return json({ error: err.message }, 502);
+        console.error("[agentpay402]", err);
+        return json({ error: "Something went wrong." }, 500);
+    }
+}
+/** The wallet page: opens the user's own Crossmint wallet with its passkey. It holds nothing and takes no input. */
+export async function handleWalletPage() {
+    const cm = crossmintFor(BASE);
+    if (!cm)
+        return new Response(messagePage("Not available", "Crossmint wallets are not set up on this server."), { status: 404, headers: htmlHeaders });
+    return new Response(walletPage(cm), { headers: htmlHeaders });
+}
+/** What a login challenge asked from the wallet page is bound to, in place of an approval link's id. */
+const WALLET_PAGE = "wallet-page";
+/** The wallet page's passkey login. The transfer itself goes from the browser to Crossmint, signed by the passkey. */
+export async function handleWalletAction(req, action) {
+    let body;
+    try {
+        body = (await req.json()) ?? {};
+    }
+    catch {
+        return json({ error: "bad request" }, 400);
+    }
+    const cm = crossmintFor(BASE);
+    if (!cm || cm.auth !== "passkey")
+        return json({ error: "Crossmint wallets are not set up on this server." }, 404);
+    const { store } = await deps();
+    try {
+        // No approval link stands in front of this page, so calls are limited per IP address.
+        const rate = await takeCall(store, clientOf(req));
+        if (!rate.ok)
+            return json({ error: `Too many tries. Wait ${Math.ceil(rate.retryAfterS / 60)} minutes, then try again.` }, 429);
+        if (action === "passkey-challenge")
+            return json(await passkeyChallenge(store, WALLET_PAGE));
+        if (action === "passkey-login")
+            return json(await loginWithPasskey(store, cm.env, WALLET_PAGE, getPublicOrigin(req), body.passkey ?? {}));
+        return json({ error: "unknown action" }, 404);
+    }
+    catch (err) {
+        if (err instanceof PasskeyError)
+            return json({ error: err.message }, err.status);
         console.error("[agentpay402]", err);
         return json({ error: "Something went wrong." }, 500);
     }

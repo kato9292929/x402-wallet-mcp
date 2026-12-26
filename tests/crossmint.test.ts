@@ -2,7 +2,9 @@ import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BASE, BASE_SEPOLIA, SOLANA_DEVNET } from "../src/chains.js";
 import { crossmintFor, issueJwt, jwks, loginWithPasskey, passkeyChallenge, registerPasskey } from "../src/remote/crossmint.js";
-import { memoryStore } from "../src/remote/store.js";
+import { handleWalletAction, handleWalletPage } from "../src/remote/http.js";
+import { RATE_LIMIT_CALLS_PER_IP } from "../src/remote/limits.js";
+import { getStore, memoryStore } from "../src/remote/store.js";
 
 const ORIGIN = "https://agentpay.test";
 const VARS = ["CROSSMINT_CLIENT_API_KEY_STAGING", "CROSSMINT_CLIENT_API_KEY_PRODUCTION", "CROSSMINT_PROJECT_ID_STAGING", "CROSSMINT_PROJECT_ID_PRODUCTION", "AGENTPAY_JWT_PRIVATE_KEY"];
@@ -138,5 +140,51 @@ describe("passkey login", () => {
   it("refuses a public key that is not on P-256", async () => {
     production();
     await expect(registerPasskey(memoryStore(), "production", { id: "cred_" + "C".repeat(20), x: "1", y: "2" })).rejects.toThrow(/P-256/);
+  });
+});
+
+describe("wallet page (/wallet)", () => {
+  const act = (action: string, body: unknown, ip = "203.0.113.7") =>
+    handleWalletAction(new Request(`${ORIGIN}/api/wallet/${action}`, { method: "POST", headers: { "x-real-ip": ip }, body: JSON.stringify(body) }), action);
+
+  it("is there only when Crossmint is set up on Base, and only opens a wallet that exists", async () => {
+    expect((await handleWalletPage()).status).toBe(404);
+    expect((await act("passkey-challenge", {})).status).toBe(404);
+    production();
+    const res = await handleWalletPage();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    const html = await res.text();
+    expect(html).toContain('"env":"production"');
+    expect(html).toContain('"openOnly":true');
+    expect(html).toContain('"usdc":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"');
+    expect(html).not.toContain(process.env.AGENTPAY_JWT_PRIVATE_KEY!.slice(30, 80));
+    // The page's script parses.
+    const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    expect(() => new Function(`return async () => {${script}}`)).not.toThrow();
+  });
+
+  it("logs in with a registered passkey, but not with a challenge from an approval link, and registers none", async () => {
+    production();
+    const store = await getStore();
+    const pk = softPasskey("cred_" + "W".repeat(20));
+    const made = await registerPasskey(store, "production", pk);
+    const { challenge } = (await (await act("passkey-challenge", {})).json()) as { challenge: string };
+    const ok = await act("passkey-login", { passkey: pk.assert(challenge) });
+    expect(ok.status).toBe(200);
+    const sub = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString()).sub;
+    expect(sub(((await ok.json()) as { jwt: string }).jwt)).toBe(sub(made.jwt));
+    expect((await act("passkey-login", { passkey: pk.assert(challenge) })).status).toBe(409);
+    const other = await passkeyChallenge(store, "link1");
+    expect((await act("passkey-login", { passkey: pk.assert(other.challenge) })).status).toBe(409);
+    expect((await act("passkey-register", { passkey: { id: pk.id, x: pk.x, y: pk.y } })).status).toBe(404);
+  });
+
+  it("limits calls per IP address", async () => {
+    production();
+    let last = 200;
+    for (let i = 0; i <= RATE_LIMIT_CALLS_PER_IP && last === 200; i++) last = (await act("passkey-challenge", {}, "203.0.113.9")).status;
+    expect(last).toBe(429);
+    expect((await act("passkey-challenge", {}, "203.0.113.10")).status).toBe(200);
   });
 });

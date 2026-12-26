@@ -2,7 +2,7 @@
 
 **Agent payments, without the friction — Claude / Muse × x402.**
 
-AgentPay402 lets Claude buy data from paid [x402](https://x402.org) APIs, one request at a time, in USDC, USDT or JPYC from your own wallet. No account, subscription or API key is needed. Claude finds the API and checks the seller, the price and your limits. You sign the payment in Phantom (Solana) or Rabby / MetaMask (Base, Polygon), and then Claude confirms the transfer on chain and the delivery.
+AgentPay402 lets Claude buy data from paid [x402](https://x402.org) APIs, one request at a time, in USDC, USDT or JPYC from your own wallet. No account, subscription or API key is needed. Claude finds the API and checks the seller, the price and your limits. You sign the payment in Phantom (Solana) or Rabby / MetaMask (Base, Polygon, Kaia, Avalanche), and then Claude confirms the transfer on chain and the delivery.
 
 Site: https://agentpay.x402jp.com · [Terms](https://agentpay.x402jp.com/terms.html) · [Privacy](https://agentpay.x402jp.com/privacy.html)
 
@@ -39,23 +39,26 @@ Add `--scope user` to use it in every project.
 
 The first connection can take over 30 seconds, so a shorter timeout fails. Paying works as in Claude: Muse shows the approval link and you sign in your own wallet. A JPYC payment on Polygon from Muse was confirmed on 2026-11-30 ([transaction](https://polygonscan.com/tx/0x22e1e34088688b931585271ad69d2a6f0a699d416910abc9ded57f9714187ea9)).
 
-This one URL pays on Solana, Base, Polygon and Kaia, in these assets:
+This one URL pays on Solana, Base, Polygon, Kaia and Avalanche, in these assets:
 
 | Asset | Chains | Notes |
 | - | - | - |
-| USDC | Base, Solana, Polygon (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
+| USDC | Base, Solana, Polygon, Avalanche (native USDC only, not bridged USDC.e) | chosen first when the user names no asset |
 | USDT | Solana; Polygon (USDT0) | USDT0 on Polygon has no EIP-3009, so it is paid through Permit2: the first payment asks the wallet to approve Permit2 (a transaction, gas paid by the user), up to the 24-hour limit, never unlimited |
-| JPYC | Polygon, Kaia | counted against its own limits, in JPYC. Kaia is used when the seller takes JPYC only there (the same contract and EIP-712 domain `JPY Coin` / `1`, simulated on Kaia before it was listed) |
+| JPYC | Polygon, Kaia, Avalanche | counted against its own limits, in JPYC. Kaia or Avalanche is used when the seller takes JPYC only there (the same contract and EIP-712 domain `JPY Coin` / `1`, simulated on each before it was listed) |
+
+No payment on Avalanche has been confirmed yet. USDT on Kaia is not paid: that token has no EIP-3009, and the x402 Permit2 proxy is not deployed on Kaia (checked 2026-12-26). Options paid from a Circle Gateway balance (`GatewayWalletBatched`) are not supported and are skipped.
+| USDC | Arbitrum, through NEAR Intents (1Click) | only when the user asks to pay on Arbitrum and the seller offers it (x402 `exact`, `assetDeliveryMethod: near-intents`). The user sends one USDC transfer to a one-time deposit address (gas paid by the user), and the seller receives USDC on another chain. The approval page shows the deposit amount and address, what the seller receives, the refund address and the deadline before the wallet asks. The limits apply to the deposit amount. No real payment has been confirmed yet |
 | BTC | Lightning (L402, and x402 `lnbtc`; mainnet) | only when the user asks to pay with Lightning, never picked on its own. The user opens the approval page on the phone (it shows a QR code to scan with the camera), pays in a wallet app, and pastes the payment's preimage on the page (or gives it to Claude, `submit_lightning_preimage`). Confirmed with a real payment from Wallet of Satoshi; connecting an NWC / WebLN wallet is not offered until it is confirmed. Routing fees are added on top; no refunds |
 
-Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon and Kaia ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
+Each asset's contract, decimals and EIP-712 domain were read on chain before it was listed (`src/chains.ts`; `LIVE_RPC=1 npm test` checks the Polygon, Kaia and Avalanche ones again). USDT or JPYC is used when the user asks for it (`asset`), or when the seller takes nothing else.
 
 You pick the wallet on the approval page. The URL can also carry settings, all optional:
 
 | Parameter | Meaning | Default |
 | - | - | - |
 | `solana` | Your Phantom address, so payments are counted per wallet | chosen on the approval page |
-| `base` | Your Rabby / MetaMask address (pays on Base, Polygon and Kaia) | chosen on the approval page |
+| `base` | Your Rabby / MetaMask address (pays on Base, Polygon, Kaia, Avalanche and Arbitrum) | chosen on the approval page |
 | `network` | `mainnet` or `testnet` (Base Sepolia / Solana Devnet) | `mainnet` |
 | `max` | Per-payment limit in USD (can only be lowered) | `0.20` |
 | `daily` | 24-hour total per wallet in USD (can only be lowered) | `1.00` |
@@ -86,10 +89,12 @@ With a passkey:
 
 1. Press **Sign with Crossmint (passkey)**. The first time, choose **Create a passkey**: your device makes a passkey for agentpay.x402jp.com. On another device where the passkey is synced (iCloud Keychain, Google Password Manager, 1Password, …), choose **Use my passkey**.
 2. AgentPay402 keeps only the passkey's public key and a random user id: no email or other personal data. It gives Crossmint a JWT for that user id (Bring Your Own Auth, custom JWT: RS256, `iss` the Crossmint project id, `aud` `crossmint.com`), checked with the public key at [`/.well-known/jwks.json`](https://agentpay.x402jp.com/.well-known/jwks.json). The login is kept on the device for 12 hours.
-3. The same passkey is the wallet's recovery method and its signer: the wallet is created with it as the recovery method, and before the first payment it is registered as the wallet's signer (`addSigner` with its id and public key, approved by the same passkey), so the user still makes one passkey. Every signature asks for it (fingerprint, face or PIN). AgentPay402 never holds the wallet's keys.
+3. The same passkey is the wallet's recovery method (its admin) and signs for it, so the user makes one passkey. It is not registered again as a delegated signer: Crossmint refuses that for the admin. Every signature asks for it (fingerprint, face or PIN). AgentPay402 never holds the wallet's keys.
 4. Send USDC on Base to the wallet address shown. The page checks the balance first and stops before anything is sent if it is not enough.
 5. Before its first payment, the page puts the wallet on chain with one transaction of no value: a Crossmint wallet is an ERC-4337 smart account, and sellers check a smart account's signature with its own `isValidSignature` (ERC-1271), which needs it deployed (most facilitators do not deploy an ERC-6492 wallet themselves). On mainnet Crossmint pays this transaction's gas and bills the project. The setup transaction is shown in the result (`wallet_setup`).
 6. The payment is signed with the wallet (EIP-712, as with Rabby) and goes through the same checks as any other payment (pay-to address, amount, per-payment and 24-hour limits for the wallet's address). The server checks the signature with the wallet's `isValidSignature` before sending it, and sends the plain signature (the ERC-6492 wrapper removed). If the seller's facilitator does not accept a smart-account signature, the seller refuses it before settling: nothing is paid, and the page shows the seller's reason.
+
+To see the wallet's balance or send it elsewhere, open [`/wallet`](https://agentpay.x402jp.com/wallet) (Base only) and log in with the same passkey. Enter an address and an amount (or **All**), check them on the next step, and confirm with the passkey. The browser sends the USDC transfer to Crossmint, which puts it on chain; the page reports it as sent only once the transfer is in the transaction's receipt on Base. A transfer cannot be undone. The page opens an existing wallet only: it makes no passkey and no wallet. A real transfer from this page has not been confirmed yet.
 
 With Crossmint Auth (staging only), log in with the code Crossmint emails you, then choose a passkey or an emailed code as the wallet's signer; send test USDC on Base Sepolia from the [Circle faucet](https://faucet.circle.com) (Crossmint's own `stagingFund` gives USDXM, not the USDC x402 sellers take).
 

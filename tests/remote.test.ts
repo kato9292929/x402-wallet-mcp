@@ -282,6 +282,16 @@ describe("remote: approval flow (Base)", () => {
       const rec: any = { id: "a".repeat(32), token: "t", network: BASE_SEPOLIA, payer: "", input: { url: URL_ }, price: "0.005 USDC", payTo: "0x000000000000000000000000000000000000dEaD", expiresAt: Date.now() + 1000 };
       expect(approvalPage(rec, ORIGIN)).toContain('"crossmint":{"apiKey":"ck_staging_test","chain":"base-sepolia"');
       expect(approvalPage({ ...rec, network: BASE }, ORIGIN)).toContain('"crossmint":null');
+      // The SDK's setJwt returns a new object: a result that is thrown away sends Crossmint no login.
+      const html = approvalPage(rec, ORIGIN);
+      expect(html).toContain("createCrossmint({ apiKey: d.crossmint.apiKey, jwt: session.jwt })");
+      expect(html).not.toMatch(/^\s*crossmint\.setJwt\(/m);
+      // A new wallet without funds is the normal next step: celebrated, with the address to send to, not an error.
+      // The admin passkey signs as it is: Crossmint refuses to register it as a delegated signer.
+      expect(html).not.toContain("addSigner(");
+      expect(html).toContain("evm.useSigner({ type: \"passkey\", id: passkey.id, onSignWithPasskey })");
+      expect(html).toContain("fundWallet(addr, created);");
+      expect(html).not.toContain("does not hold enough");
     } finally {
       if (before === undefined) delete process.env.CROSSMINT_CLIENT_API_KEY_STAGING;
       else process.env.CROSSMINT_CLIENT_API_KEY_STAGING = before;

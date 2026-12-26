@@ -438,7 +438,7 @@ button{flex:1;font:inherit;font-size:16px;font-weight:500;padding:13px;border-ra
 #reject{background:transparent;color:var(--ink);border:1px solid var(--line)}#reject:hover{border-color:rgba(255,255,255,.3)}
 #approve{font-weight:600;letter-spacing:.01em;border:1.5px solid transparent;
 background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
-#approve span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#approve span{color:#fff}
 #approve:hover{background:linear-gradient(#232327,#232327) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
 button:disabled{opacity:.4;cursor:default}
 #msg{min-height:20px;margin:14px 0 0;text-align:center;font-size:14px;line-height:1.6;color:var(--muted)}
@@ -470,6 +470,20 @@ export const CHAIN_PARAMS = {
         nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
         rpcUrls: ["https://polygon-rpc.com"],
         blockExplorerUrls: ["https://polygonscan.com"],
+    },
+    42161: {
+        chainId: "0xa4b1",
+        chainName: "Arbitrum One",
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: ["https://arb1.arbitrum.io/rpc"],
+        blockExplorerUrls: ["https://arbiscan.io"],
+    },
+    43114: {
+        chainId: "0xa86a",
+        chainName: "Avalanche C-Chain",
+        nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
+        rpcUrls: ["https://api.avax.network/ext/bc/C/rpc"],
+        blockExplorerUrls: ["https://snowtrace.io"],
     },
     8217: {
         chainId: "0x2019",

@@ -3,7 +3,9 @@ import { CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS, CHAIN_PARAMS } from "../providers/browser.js";
 import { phantomBrowseLink, type PendingRecord } from "./payments.js";
 import { agentName } from "../notice.js";
+import { destinationText } from "../x402/near-intents.js";
 import { crossmintFor } from "./crossmint.js";
+import { CROSSMINT_PASSKEY_JS } from "./crossmint-client.js";
 
 // Pinned with Subresource Integrity: the page needs web3.js only to hand Phantom a transaction object.
 const SOLANA_WEB3 = {
@@ -45,7 +47,9 @@ export function approvalPage(rec: PendingRecord, origin: string): string {
     address: rec.payer,
     url: rec.input.url,
     amount: rec.price ?? `${rec.priceUsd} USDC`,
-    to: rec.payTo,
+    to: rec.destination?.recipient ?? rec.payTo,
+    // NEAR Intents: the wallet sends a transfer to a one-time deposit address, which is asked for when the user presses.
+    near: rec.destination ? { receives: destinationText(rec.destination) } : null,
     chainName: chain.name,
     chainId,
     chainParams: chainId ? (CHAIN_PARAMS[chainId] ?? null) : null,
@@ -69,10 +73,10 @@ ${APPROVAL_FONTS}
 <style>${APPROVAL_CSS}
 #approve{flex:2}
 .btnlink{flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
-/* Every button the user presses to go ahead looks like Sign: the rainbow edge and text. */
+/* Every button the user presses to go ahead looks like Sign: a rainbow edge with plain white text. */
 #lnopen,#lnsend,#cmstart,#cmsend,#cmverify,#cmotpok{font-weight:600;letter-spacing:.01em;color:var(--ink);border:1.5px solid transparent;
 background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
-#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{color:#fff}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
 #msg.paid{font-weight:600;font-size:16px;background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -83,10 +87,21 @@ background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#f
 <p class="lead">${esc(agent.enStart)} wants to pay for this API</p>
 <div class="amount"><b id="amount"></b><span id="chain"></span></div>
 <dl class="rows">
-<div class="r"><dt>Pay to</dt><dd id="to"></dd></div>
+<div class="r"><dt>${rec.destination ? "Seller" : "Pay to"}</dt><dd id="to"></dd></div>
 <div class="r"><dt>From</dt><dd id="from"></dd></div>
 <div class="r"><dt>API</dt><dd id="url"></dd></div>
 </dl>
+${
+  rec.destination
+    ? `<dl class="rows" id="near" style="margin-top:12px" hidden>
+<div class="r"><dt>You send</dt><dd id="nsend"></dd></div>
+<div class="r"><dt>To (one-time deposit address)</dt><dd id="nto"></dd></div>
+<div class="r"><dt>Seller receives</dt><dd id="nrecv"></dd></div>
+<div class="r"><dt>Refunds go to</dt><dd id="nrefund"></dd></div>
+<div class="r"><dt>Send before</dt><dd id="nuntil"></dd></div>
+</dl>`
+    : ""
+}
 <p id="testnet" class="warn" hidden>Testnet: no real money moves.</p>
 ${
   family === "lightning"
@@ -109,9 +124,15 @@ ${
 <div class="btns"><button id="reject">Reject</button><button id="approve"><span>Sign</span></button></div>
 <div id="cm" hidden style="margin-top:12px">
 <div class="btns" style="margin-top:0"><button id="cmstart" style="flex:1"><span id="cmlabel">Sign with Crossmint (email / passkey)</span></button></div>
+<a id="cmwallet" class="applink" href="/wallet" target="_blank" rel="noopener" hidden>Your Crossmint wallet: balance and send</a>
 <div id="cmpk" hidden style="margin-top:10px">
 <p class="lead" style="margin:0 0 6px">Crossmint wallet with a passkey. AgentPay402 keeps only the passkey's public key: no email.</p>
 <div class="btns" style="margin-top:0"><button id="cmpkuse"><span>Use my passkey</span></button><button id="cmpknew"><span>Create a passkey (first time)</span></button></div>
+</div>
+<div id="cmfund" hidden style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;text-align:left">
+<p id="cmfundhow" style="margin:0 0 10px;font-size:14px;line-height:1.6"></p>
+<div id="cmaddr" style="font:13px/1.6 ui-monospace,monospace;word-break:break-all;user-select:all"></div>
+<div class="btns" style="margin-top:10px"><button id="cmcopy" style="flex:1;background:transparent;color:var(--ink);border:1px solid var(--line)">Copy address</button></div>
 </div>
 <div id="cmlogin" hidden style="margin-top:10px">
 <input id="cmemail" type="email" placeholder="Your email (Crossmint sends a code)" autocomplete="email" style="width:100%;font:14px inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px">
@@ -152,7 +173,7 @@ if (d.phantom) { $("applink").href = d.phantom; $("applink").hidden = false; }
 const msg = (t, cls = "") => { $("msg").textContent = t; $("msg").className = cls; };
 const finish = (t, cls = "ok") => {
   msg(t, cls);
-  $("approve").disabled = $("reject").disabled = true;
+  for (const id of ["approve", "reject", "cmstart"]) if ($(id)) $(id).disabled = true;
   if (cls === "ok") celebrate();
 };
 // Paid: the message in the rainbow, a short burst of confetti (none when the device asks for reduced motion).
@@ -296,85 +317,8 @@ if (d.crossmint && d.family === "evm") $("cm").hidden = false;
 const radioSigner = () => (document.querySelector('input[name="cmsigner"]:checked') || {}).value || "passkey";
 function waitClick(id) { return new Promise((res) => { $(id).onclick = () => res(); }); }
 if (d.crossmint && d.crossmint.auth === "passkey") $("cmlabel").textContent = "Sign with Crossmint (passkey)";
-// Passkey login (production): the same passkey logs in to AgentPay402 (which hands Crossmint a JWT) and signs for the
-// wallet. The login is kept on this device for a while; the passkey is asked again for every signature.
-const CM_KEY = "ap402.crossmint." + (d.crossmint ? d.crossmint.env : "");
-function cmSession() {
-  try { const s = JSON.parse(localStorage.getItem(CM_KEY) || "null"); return s && s.jwt && s.exp > Date.now() + 120000 ? s : null; } catch { return null; }
-}
-function cmKnownPasskey() {
-  try { const s = JSON.parse(localStorage.getItem(CM_KEY) || "null"); return s && s.passkey ? s.passkey : null; } catch { return null; }
-}
-async function passkeyLogin(sdk) {
-  const keep = (r) => { const s = { jwt: r.jwt, exp: r.exp, passkey: r.passkey }; try { localStorage.setItem(CM_KEY, JSON.stringify(s)); } catch {} return s; };
-  const known = cmKnownPasskey();
-  let choice = known ? "use" : null;
-  if (!choice) {
-    $("cmpk").hidden = false;
-    msg("First time on this device? Create a passkey. Already made one (synced from your other device)? Use it.");
-    choice = await new Promise((res) => { $("cmpkuse").onclick = () => res("use"); $("cmpknew").onclick = () => res("new"); });
-    $("cmpk").hidden = true;
-  }
-  if (choice === "new") {
-    msg("Create a passkey when your device asks…");
-    // ox offers only P-256 (ES256, alg -7) in pubKeyCredParams: a passkey made with another algorithm could not sign
-    // for the wallet.
-    const cred = await sdk.WebAuthnP256.createCredential({
-      name: "AgentPay402",
-      rp: { id: location.hostname, name: "AgentPay402" },
-      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
-    });
-    return keep(await post("passkey-register", { passkey: { id: cred.id, x: cred.publicKey.x.toString(), y: cred.publicKey.y.toString() } }));
-  }
-  const { challenge } = await post("passkey-challenge");
-  msg("Log in with your passkey when your device asks…");
-  const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: known ? known.id : undefined, rpId: location.hostname, userVerification: "required" });
-  return keep(await post("passkey-login", { passkey: {
-    id: a.raw.id, authenticatorData: a.metadata.authenticatorData, clientDataJSON: a.metadata.clientDataJSON,
-    r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16),
-  } }));
-}
-async function crossmintPasskeyWallet(sdk) {
-  const session = cmSession() || (await passkeyLogin(sdk));
-  const crossmint = sdk.createCrossmint({ apiKey: d.crossmint.apiKey });
-  crossmint.setJwt(session.jwt);
-  const wallets = sdk.CrossmintWallets.from(crossmint);
-  // The login passkey (P-256, made on this domain) as the wallet's signer. Crossmint needs its name, id and public key
-  // to use this passkey rather than make a new one.
-  const passkeySigner = {
-    type: "passkey", id: session.passkey.id, name: "AgentPay402", publicKey: { x: session.passkey.x, y: session.passkey.y },
-    onSignWithPasskey: async (challenge, credentialId) => {
-      const a = await sdk.WebAuthnP256.sign({ challenge, credentialId: credentialId || session.passkey.id, rpId: location.hostname, userVerification: "required" });
-      return { signature: { r: "0x" + a.signature.r.toString(16), s: "0x" + a.signature.s.toString(16) }, metadata: a.metadata };
-    },
-  };
-  let wallet;
-  try { wallet = await wallets.getWallet({ chain: d.crossmint.chain }); } catch { wallet = null; }
-  if (!wallet) {
-    msg("Creating your Crossmint wallet with your passkey…");
-    try {
-      wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [passkeySigner] });
-    } catch (e) {
-      // A login Crossmint no longer accepts: log in again next time.
-      try { localStorage.setItem(CM_KEY, JSON.stringify({ passkey: session.passkey })); } catch {}
-      throw e;
-    }
-  }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), passkeySigner };
-}
-// The login passkey is the wallet's recovery method; as Crossmint advises, it is also registered as the wallet's signer
-// (addSigner with its id and public key, so no new passkey is made), approved by the same passkey, then used to sign.
-async function usePasskeySigner(wallet, passkeySigner) {
-  const locator = "passkey:" + passkeySigner.id;
-  const list = await wallet.signers().catch(() => []);
-  const mine = list.find((s) => s.locator === locator);
-  if (!mine || (mine.status !== "active" && mine.status !== "success")) {
-    msg("One-time setup: registering your passkey as the wallet's signer (your device asks for it)…");
-    await wallet.useRecoveryMethod(passkeySigner);
-    await wallet.addSigner(passkeySigner);
-  }
-  await wallet.useSigner(passkeySigner);
-}
+${CROSSMINT_PASSKEY_JS}
+if (d.crossmint && d.crossmint.env === "production" && cmKnownPasskey()) $("cmwallet").hidden = false;
 async function crossmintWallet() {
   const sdk = await import(d.crossmint.sdk);
   if (d.crossmint.auth === "passkey") return crossmintPasskeyWallet(sdk);
@@ -398,8 +342,7 @@ async function crossmintWallet() {
     if (!jwt) throw new Error("Crossmint login failed. Nothing was paid.");
     if (m.user && m.user.email) email = m.user.email;
   }
-  crossmint.setJwt(jwt);
-  const wallets = sdk.CrossmintWallets.from(crossmint);
+  const wallets = sdk.CrossmintWallets.from(crossmint.setJwt(jwt));
   const options = {
     callbacks: {
       onAuthRequired: async (_type, _locator, needsAuth, sendOtp, verifyOtp, reject) => {
@@ -413,7 +356,7 @@ async function crossmintWallet() {
       },
     },
   };
-  let wallet;
+  let wallet, created = false;
   try { wallet = await wallets.getWallet({ chain: d.crossmint.chain, options }); } catch { wallet = null; }
   if (!wallet) {
     $("cmsignerrow").hidden = false;
@@ -423,15 +366,32 @@ async function crossmintWallet() {
     const recovery = kind === "email" ? { type: "email", email } : { type: "passkey", name: "AgentPay402" };
     msg(kind === "passkey" ? "Create a passkey when your browser asks…" : "Creating your wallet…");
     wallet = await wallets.createWallet({ chain: d.crossmint.chain, recoveryMethods: [recovery], options });
+    created = true;
     $("cmsignerrow").hidden = true;
   }
-  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet) };
+  return { sdk, wallet, evm: sdk.EVMWallet.from(wallet), created };
+}
+// A wallet without enough to pay is the normal next step, not a failure: where to send, with the address to copy. A
+// wallet made just now is celebrated.
+function fundWallet(addr, created) {
+  const token = d.amount.split(" ").pop();
+  $("cmfundhow").textContent = "Next: send " + token + " on " + d.chainName + " to this address (at least " + d.amount + "), then press the Crossmint button again. If this link has expired by then, ask " + AGENT + " for a new one.";
+  $("cmaddr").textContent = addr;
+  $("cmcopy").textContent = "Copy address";
+  $("cmcopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(addr); $("cmcopy").textContent = "Copied"; }
+    catch { getSelection().selectAllChildren($("cmaddr")); }
+  };
+  $("cmfund").hidden = false;
+  $("cmstart").disabled = $("approve").disabled = false;
+  msg(created ? "Your Crossmint wallet is ready!" : "Your Crossmint wallet needs " + token + " first. Nothing was paid.");
+  if (created) celebrate();
 }
 $("cmstart").onclick = async () => {
   $("cmstart").disabled = $("approve").disabled = true;
   try {
     msg("Loading Crossmint…");
-    const { wallet, evm, passkeySigner } = await crossmintWallet();
+    const { evm, created, passkey, onSignWithPasskey } = await crossmintWallet();
     const addr = evm.address;
     if (d.address && d.address.toLowerCase() !== addr.toLowerCase()) throw new Error("This link pays from " + d.address + ", not your Crossmint wallet " + addr + ".");
     d.address = addr; setFull("from", short(addr) + " (Crossmint)", addr);
@@ -443,12 +403,14 @@ $("cmstart").onclick = async () => {
         functionName: "balanceOf", args: [addr],
       }).catch(() => null);
       if (bal !== null && BigInt(bal) < BigInt(d.crossmint.amountAtomic)) {
-        throw new Error("Your Crossmint wallet " + addr + " does not hold enough to pay " + d.amount + " on " + d.chainName + ". Send it there first, then press the Crossmint button again. Nothing was paid.");
+        fundWallet(addr, created);
+        return;
       }
     }
-    if (passkeySigner) await usePasskeySigner(wallet, passkeySigner);
+    $("cmfund").hidden = true;
+    if (passkey) await usePasskeySigner(evm, passkey, onSignWithPasskey);
     // A new wallet is not on chain yet, and sellers cannot check its signature then: deploy it once (a 0-value
-    // transaction to itself), before its first payment. Registering the signer usually deploys it already.
+    // transaction to itself), before its first payment.
     let setupTx = null;
     const code = await evm.getViemClient().getCode({ address: addr }).catch(() => null);
     if (!code || code === "0x") {
@@ -487,9 +449,75 @@ if (d.family === "lightning") {
   // A link that has already ended (paid, rejected or expired, e.g. a tab opened again) says so, with no button to press.
   payLightning().catch((e) => { if (e.status === 410) return finish(e.message, ""); $("approve").hidden = false; $("approve").disabled = false; msg(e.message, "err"); });
 }
+// NEAR Intents: the first press gets the deposit address and shows every detail, the second sends the transfer. The
+// transaction is kept on this device first, so a reload reports the same one and never sends again.
+const NEAR_KEY = "ap402.deposit." + d.id;
+let nearReq = null, nearTx = null;
+if (d.near) {
+  try { nearTx = localStorage.getItem(NEAR_KEY); } catch {}
+  $("amount").textContent = "about " + d.amount;
+  $("approve").querySelector("span").textContent = "Show payment details";
+}
+function showNear(req) {
+  $("amount").textContent = req.amount;
+  $("nsend").textContent = req.amount + " on " + d.chainName;
+  setFull("nto", short(req.depositAddress), req.depositAddress);
+  $("nrecv").textContent = req.sellerReceives;
+  setFull("nrefund", short(req.refundTo) + " on " + d.chainName, req.refundTo);
+  $("nuntil").textContent = new Date(req.deadline).toLocaleTimeString();
+  $("near").hidden = false;
+}
+const keepNear = (v) => { try { v ? localStorage.setItem(NEAR_KEY, v) : localStorage.removeItem(NEAR_KEY); } catch {} };
+async function reportNear() {
+  $("approve").disabled = $("reject").disabled = true;
+  const back = "Go back to " + AGENT + " and say you approved.";
+  msg("Sent. Waiting for the delivery to the seller (about 30 seconds)…");
+  for (let i = 0; i < 5; i++) {
+    let r;
+    try { r = await post("sign", { signature: nearTx }); }
+    catch (e) {
+      // The result was already fetched in the chat, or the link has ended.
+      if (e.status === 410) return finish(e.message, "");
+      r = { status: "processing" };
+    }
+    if (r.status === "fulfilled") return finish("Paid. " + back);
+    if (r.status !== "processing") return finish((r.message || "Result: " + r.status) + " " + back, r.paid === false ? "" : "err");
+    await new Promise((res) => setTimeout(res, 4000));
+  }
+  finish("Sent. The delivery is not finished yet; it is checked again in the chat. Do not send again. " + back, "");
+}
+async function payNear() {
+  if (nearTx) return reportNear();
+  msg("Checking your wallet…");
+  await connectEvm();
+  if (!nearReq) {
+    msg("Getting the deposit address…");
+    nearReq = await post("build", { payer: d.address });
+    showNear(nearReq);
+    if (nearReq.sentTx) { nearTx = nearReq.sentTx; return reportNear(); }
+    $("approve").querySelector("span").textContent = "Send";
+    $("approve").disabled = false;
+    msg("Nothing has been sent yet. Check the details above, then press Send.");
+    return;
+  }
+  if (d.address.toLowerCase() !== nearReq.refundTo.toLowerCase()) throw new Error("Select " + nearReq.refundTo + " in your wallet, then press Send again.");
+  if (nearReq.deadline - Date.now() < 60000) return finish("The time to send has passed. Nothing was sent. Ask " + AGENT + " for a new link.", "err");
+  msg("Confirm the transfer in your wallet…");
+  $("reject").disabled = true;
+  keepNear("asked");
+  try {
+    nearTx = await window.ethereum.request({ method: "eth_sendTransaction", params: [{ from: d.address, to: nearReq.deposit.to, data: nearReq.deposit.data }] });
+  } catch (e) { keepNear(null); $("reject").disabled = false; throw e; }
+  keepNear(nearTx);
+  return reportNear();
+}
+// Reloaded while the wallet was asking: whether it sent is not known here, so this page does not offer to send again.
+if (nearTx === "asked") finish("The transfer may already have been sent: check your wallet's history. Go back to " + AGENT + " and ask for the result. If nothing was sent, ask for a new link.", "");
+else if (d.near && nearTx) reportNear();
 $("approve").onclick = async () => {
   $("approve").disabled = true;
   try {
+    if (d.near) { await payNear(); return; }
     if (d.family === "lightning") { await payLightning(); return; }
     msg("Checking your wallet…");
     const sign = d.family === "solana" ? await connectSolana() : await connectEvm();

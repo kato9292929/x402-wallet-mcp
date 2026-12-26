@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { PaymentRequired } from "@x402/core/types";
 import { bazaarListedAmount } from "../bazaar.js";
-import { LNBTC, NETWORK_NAMES, chainInfo, formatAssetAmount, formatMicros, networkName, parseUsdToMicros } from "../chains.js";
+import { LNBTC, NETWORK_NAMES, type Currency, type NetworkName, chainInfo, formatAssetAmount, formatMicros, networkName, parseUsdToMicros } from "../chains.js";
 import { LnbtcError, checkL402Requirement, checkLnbtcRequirement, preimageMatches } from "./lnbtc.js";
 import { lightningPaymentHeaders } from "./lightning-headers.js";
 import { NwcRefusedError, redact, type NwcPayer } from "../lightning/nwc.js";
@@ -64,6 +64,7 @@ import {
   type ParsedPaymentRequired,
   type Requirement,
 } from "./parse.js";
+import { isNearIntents } from "./near-intents.js";
 import { NVM_SCHEME, evaluate, selectRequirement, type SelectionContext } from "./select.js";
 
 export interface HttpRequestInput {
@@ -73,8 +74,8 @@ export interface HttpRequestInput {
   body?: string | Record<string, unknown> | unknown[];
   /** Pay through a facilitator known to refuse browser-wallet (Phantom) transactions anyway (for testing). */
   allowIncompatibleFacilitator?: boolean;
-  /** Pay on this network only ("base", "solana", "polygon" or "lightning"); otherwise the network a payment is known to go through is chosen. */
-  network?: "base" | "solana" | "polygon" | "kaia" | "lightning";
+  /** Pay on this network only; otherwise the network a payment is known to go through is chosen. */
+  network?: NetworkName;
   /** Pay in this asset only (USDC, USDT, JPYC or BTC over Lightning); otherwise USDC is chosen first. */
   asset?: "USDC" | "USDT" | "JPYC" | "BTC";
 }
@@ -298,12 +299,13 @@ export class X402Requester {
     cfg: SpendConfig,
     avoidNetworks: string[] = [],
     avoidFeePayers: Record<string, string> = {},
-    policy?: { networkRank?: (r: Requirement) => number; networks?: string[]; asset?: string },
+    policy?: { networkRank?: (r: Requirement) => number; networks?: string[]; asset?: string; nearIntents?: boolean },
   ): SelectionContext {
     // With NWC, the local server pays Lightning itself.
     const chains = [...(this.deps.provider?.chains() ?? []), ...(this.deps.nwc ? [LNBTC] : [])];
     return {
       lightningAuto: !!this.deps.nwc,
+      nearIntents: policy?.nearIntents,
       networkRank: policy?.networkRank,
       avoidFeePayers,
       asset: policy?.asset,
@@ -343,13 +345,13 @@ export class X402Requester {
       const feePayer = typeof r.extra?.feePayer === "string" ? r.extra.feePayer : undefined;
       if (learned.some((s) => sameHost(s.host) && s.network === r.network)) return 0;
       const nn = networkName(r.network);
-      if (nn && nn !== "lightning" && verified.has(nn)) return 0;
+      if (nn && nn !== "lightning" && nn !== "arbitrum" && verified.has(nn)) return 0;
       if (fam === "solana" && feePayer && learned.some((s) => s.feePayer === feePayer)) return 0;
       if (fam === "solana" && feePayer && KNOWN_GOOD_FEE_PAYERS[feePayer]) return 1;
       if (fam === "evm") return 2;
       return 3;
     };
-    return { networks, asset, avoidFamily: avoid?.family, networkRank };
+    return { networks, asset, avoidFamily: avoid?.family, networkRank, nearIntents: input?.network === "arbitrum" };
   }
 
   /** Successful payments remembered in the last 30 days. */
@@ -412,7 +414,8 @@ export class X402Requester {
    * facilitators then reject the payment. Returns the delegate when the wallet that will sign is delegated.
    */
   async delegationOf(selected: Requirement): Promise<{ delegate?: string; payer?: string; unknown?: string } | null> {
-    if (this.deps.provider?.id !== "browser" || chainInfo(selected.network)?.family !== "evm") return null;
+    // A NEAR Intents payment is a plain transaction, not a signature checked by USDC.
+    if (this.deps.provider?.id !== "browser" || chainInfo(selected.network)?.family !== "evm" || isNearIntents(selected)) return null;
     let payer: string;
     try {
       payer = await this.deps.provider.address(selected.network);
@@ -431,6 +434,20 @@ export class X402Requester {
     if (/^0xef0100[0-9a-f]{40}$/i.test(code)) return { payer, delegate: "0x" + code.slice(8) };
     if (code !== "0x" && code !== "") return { payer, unknown: "the wallet has contract code; whether it can sign this payment is not known" };
     return null;
+  }
+
+  /** Whether an amount fits the per-payment and 24-hour limits; throws SpendLimitError when not. */
+  checkAmount(cfg: SpendConfig, micros: bigint, currency: Currency): void {
+    this.deps.guard.checkAmount(cfg, micros, currency);
+  }
+
+  /** Sends the request once with payment headers and returns the answer as it came (NEAR Intents' quote and transfer). */
+  async exchange(input: HttpRequestInput, headers: Record<string, string>, timeoutMs: number) {
+    const res = await this.fetchImpl(input.url, { ...buildInit(input, headers), signal: AbortSignal.timeout(timeoutMs) });
+    const getHeader = (n: string) => res.headers.get(n);
+    const body = await readBody(res);
+    const text = body.encoding === "text" ? body.body : undefined;
+    return { status: res.status, body: publicBody(body), paymentRequired: parsePaymentRequired(getHeader, text), receipt: parseSettleResponse(getHeader) };
   }
 
   /** Fetches the URL without paying and returns the parsed 402 (if any). */
