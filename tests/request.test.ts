@@ -9,7 +9,18 @@ import type { WalletProvider } from "../src/providers/types.js";
 import type { ChainResult, PayerKey } from "../src/safe/chain.js";
 import type { ProbeLookup } from "../src/safe/probe.js";
 import { rpcCall } from "../src/safe/rpc.js";
-import { base64urlEncode, encodeReceipt, receiptSigningBytes, sha256Hex, type ReceiptPayload } from "../src/safe/receipt-verify.js";
+import {
+  REFETCH_PROOF_HEADER,
+  base64urlEncode,
+  decodeRefetchProof,
+  encodeReceipt,
+  receiptSigningBytes,
+  refetchProofMessage,
+  sha256Hex,
+  type ReceiptPayload,
+} from "../src/safe/receipt-verify.js";
+import { recoverMessageAddress } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { X402Requester, type Deps } from "../src/x402/request.js";
 import { BASE, BASE_SEPOLIA, SOLANA_DEVNET, b64, cfg, exactReq, paymentRequired } from "./helpers.js";
 
@@ -277,6 +288,13 @@ describe("make_x402_request (safe buy)", () => {
 });
 
 describe("Delivery Receipt refetch", () => {
+  const signer = privateKeyToAccount(generatePrivateKey());
+  const signed: string[] = [];
+  beforeEach(() => void (signed.length = 0));
+  const signingProvider: WalletProvider = {
+    ...provider,
+    signMessage: async (chain, message) => (signed.push(chain), signer.signMessage({ message: { raw: message } })),
+  };
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const rawPub = Buffer.from(publicKey.export({ format: "jwk" }).x as string, "base64url");
   const wellKnown = { keys: [{ key_id: "k1", alg: "Ed25519", public_key: base64urlEncode(new Uint8Array(rawPub)) }], refetch_window_s: 604800, refetch_header: "X-Payment-Refetch" };
@@ -305,8 +323,9 @@ describe("Delivery Receipt refetch", () => {
         new Response(body, { status: 200, headers: { "content-type": "application/json", "X-Delivery-Receipt": signedReceipt(body, "refetch") } }),
       ],
       wellKnown,
+      deps: { provider: signingProvider },
     });
-    const r = await requester.request({ url: URL_ });
+    const r = await requester.request({ url: URL_ + "?q=1" });
     expect(r).toMatchObject({ status: "recovered_by_retry", settlement: "verified", refetched: true, http_status: 200 });
     expect(r.receipt).toMatchObject({ ok: true, verified: true });
     expect(r.body_sha256).toBe(sha256Hex(body));
@@ -314,6 +333,24 @@ describe("Delivery Receipt refetch", () => {
     const refetchHeaders = sellerCalls[2].headers as Record<string, string>;
     expect(refetchHeaders["PAYMENT-SIGNATURE"]).toBe("signed");
     expect(refetchHeaders["X-Payment-Refetch"]).toBe(NONCE);
+    // The proof: signed by the paying wallet over the payment id and the resource the 402 advertised.
+    const proof = decodeRefetchProof(refetchHeaders[REFETCH_PROOF_HEADER]);
+    expect(Math.abs(proof.ts - Date.now() / 1000)).toBeLessThan(5);
+    const message = refetchProofMessage({ paymentId: NONCE, resource: "https://seller.test/api", ts: proof.ts });
+    expect(await recoverMessageAddress({ message: { raw: message }, signature: proof.sig as `0x${string}` })).toBe(signer.address);
+    expect(signed).toEqual([BASE_SEPOLIA]);
+  });
+
+  it("wallet that cannot sign the proof: the payment is not re-sent, with a warning", async () => {
+    const { requester, sellerCalls } = setup({
+      seller: [res402([exactReq("1000")]), new Response("boom", { status: 500 })],
+      wellKnown,
+      deps: { provider },
+    });
+    const r = await requester.request({ url: URL_ });
+    expect(r).toMatchObject({ status: "not_delivered", settlement: "verified", refetched: false });
+    expect(r.warnings.join(" ")).toMatch(/cannot sign the re-fetch proof/);
+    expect(sellerCalls).toHaveLength(2);
   });
 
   it("seller without receipt keys answers 500: the payment is not re-sent", async () => {

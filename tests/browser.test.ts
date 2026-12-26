@@ -161,3 +161,64 @@ describe("browser wallet provider: Solana (Phantom)", () => {
     await expect(((await provider.solanaSigner()) as any).signTransactions([tx])).rejects.toThrow(/does not match/);
   });
 });
+
+describe("browser wallet provider: Delivery Receipt re-fetch proof", () => {
+  const proofMessage = new TextEncoder().encode("x402-refetch-v1\n0xabc\nhttps://seller.test/api\n1800000000");
+
+  it("Base: the page says no payment, the wallet signs the message (personal_sign), the signer is checked", async () => {
+    let page: (Page & { proof?: boolean }) | undefined;
+    const personalSign = (account: typeof owner) => async (req: any) => {
+      expect(req.typedData).toBeUndefined();
+      return account.signMessage({ message: { raw: req.message } });
+    };
+    provider = new BrowserWalletProvider("testnet", {
+      open: (u) => void approvesWith(personalSign(owner), (p) => (page = p))(u).catch(() => {}),
+      timeoutMs: 5000,
+    });
+    const sig = await provider.signMessage(BASE_SEPOLIA, proofMessage, { url: "https://seller.test/api" });
+    expect(page).toMatchObject({ proof: true, amount: null, url: "https://seller.test/api" });
+    const { recoverMessageAddress } = await import("viem");
+    expect(await recoverMessageAddress({ message: { raw: proofMessage }, signature: sig as `0x${string}` })).toBe(owner.address);
+
+    await provider.close();
+    provider = new BrowserWalletProvider("testnet", {
+      open: (u) => void approvesWith(personalSign(stranger))(u).catch(() => {}),
+      timeoutMs: 5000,
+    });
+    await expect(provider.signMessage(BASE_SEPOLIA, proofMessage)).rejects.toThrow(/signed by/);
+  });
+
+  it("Solana: Phantom's signMessage over the exact bytes, base58; another key is refused", async () => {
+    const web3 = await import("@solana/web3.js");
+    const { getBase58Decoder } = await import("@solana/kit");
+    const { sign } = await import("node:crypto");
+    const user = web3.Keypair.generate();
+    const other = web3.Keypair.generate();
+    delete process.env.BROWSER_WALLET_ADDRESS;
+    process.env.BROWSER_SOLANA_ADDRESS = user.publicKey.toBase58();
+    const pkcs8 = (kp: InstanceType<typeof web3.Keypair>) =>
+      ({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(kp.secretKey.slice(0, 32))]), format: "der", type: "pkcs8" }) as const;
+    const phantomSignMessage = (kp: InstanceType<typeof web3.Keypair>) => async (req: any) =>
+      getBase58Decoder().decode(new Uint8Array(sign(null, Buffer.from(req.message, "base64"), pkcs8(kp))));
+
+    provider = new BrowserWalletProvider("testnet", { open: (u) => void approvesWith(phantomSignMessage(user))(u).catch(() => {}), timeoutMs: 5000 });
+    const sig = await provider.signMessage(SOLANA_DEVNET, proofMessage);
+    expect(sig).toMatch(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/);
+
+    await provider.close();
+    provider = new BrowserWalletProvider("testnet", { open: (u) => void approvesWith(phantomSignMessage(other))(u).catch(() => {}), timeoutMs: 5000 });
+    await expect(provider.signMessage(SOLANA_DEVNET, proofMessage)).rejects.toThrow(/not signed by/);
+  });
+
+  it("declining on the page signs nothing", async () => {
+    provider = new BrowserWalletProvider("testnet", {
+      open: (u) =>
+        void (async () => {
+          const p = await openPage(u);
+          await post(u, { t: p.token, action: "reject" });
+        })().catch(() => {}),
+      timeoutMs: 5000,
+    });
+    await expect(provider.signMessage(BASE_SEPOLIA, proofMessage)).rejects.toThrow(/declined to sign/);
+  });
+});
