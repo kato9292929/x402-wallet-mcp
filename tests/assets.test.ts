@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE, CHAINS, KAIA, POLYGON, SOLANA, knownAsset, parseUsdToMicros, supportedAssetsText } from "../src/chains.js";
+import { AVALANCHE, BASE, CHAINS, KAIA, POLYGON, SOLANA, knownAsset, parseUsdToMicros, supportedAssetsText } from "../src/chains.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { SpendGuard, SpendLimitError } from "../src/limits.js";
 import { configFor, parseParams } from "../src/remote/params.js";
@@ -55,7 +55,7 @@ describe("asset list (chain × asset)", () => {
     // Bridged USDC.e on Polygon is not EIP-3009 compatible, and no official USDT exists on Base: neither is listed.
     expect(knownAsset(POLYGON, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174")).toBeUndefined();
     expect(CHAINS[BASE].assets.map((a) => a.symbol)).toEqual(["USDC"]);
-    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon, Kaia), BTC (Lightning)");
+    expect(supportedAssetsText()).toBe("USDC (Base, Solana, Polygon, Avalanche), USDT (Solana, Polygon), JPYC (Polygon, Kaia, Avalanche), BTC (Lightning)");
     // Kaia: JPYC only, the same contract and domain as on Polygon (simulated on Kaia with chainId 8217).
     expect(CHAINS[KAIA].assets.map((a) => a.symbol)).toEqual(["JPYC"]);
     expect(knownAsset(KAIA, JPYC.toLowerCase())).toMatchObject({ symbol: "JPYC", decimals: 18, currency: "JPY", transfer: "eip3009", eip712: { name: "JPY Coin", version: "1" } });
@@ -68,8 +68,8 @@ describe("asset list (chain × asset)", () => {
     expect(j).toMatchObject({ currency: "JPY", priceMicros: 2_000_000n });
   });
 
-  // Reads the tokens on Polygon and Kaia. Run with LIVE_RPC=1 (it needs network access to their RPCs).
-  it.runIf(process.env.LIVE_RPC === "1")("matches name, version and decimals read from Polygon and Kaia", async () => {
+  // Reads the tokens on Polygon, Kaia and Avalanche. Run with LIVE_RPC=1 (it needs network access to their RPCs).
+  it.runIf(process.env.LIVE_RPC === "1")("matches name, version and decimals read from Polygon, Kaia and Avalanche", async () => {
     let rpc = process.env.POLYGON_RPC_URL || "https://polygon-bor-rpc.publicnode.com";
     const call = async (to: string, data: string) => {
       const r = await fetch(rpc, {
@@ -88,10 +88,15 @@ describe("asset list (chain × asset)", () => {
       expect(Number(BigInt(await call(a.address, "0x313ce567")))).toBe(a.decimals); // decimals()
       if (a.eip712) expect(str(await call(a.address, "0x06fdde03"))).toBe(a.eip712.name); // name()
     }
-    rpc = process.env.KAIA_RPC_URL || "https://public-en.node.kaia.io";
-    for (const a of CHAINS[KAIA].assets) {
-      expect(Number(BigInt(await call(a.address, "0x313ce567")))).toBe(a.decimals);
-      if (a.eip712) expect(str(await call(a.address, "0x06fdde03"))).toBe(a.eip712.name);
+    for (const [chain, url] of [
+      [KAIA, process.env.KAIA_RPC_URL || "https://public-en.node.kaia.io"],
+      [AVALANCHE, process.env.AVALANCHE_RPC_URL || "https://api.avax.network/ext/bc/C/rpc"],
+    ]) {
+      rpc = url;
+      for (const a of CHAINS[chain].assets) {
+        expect(Number(BigInt(await call(a.address, "0x313ce567")))).toBe(a.decimals);
+        if (a.eip712) expect(str(await call(a.address, "0x06fdde03"))).toBe(a.eip712.name);
+      }
     }
   });
 });
@@ -201,6 +206,37 @@ describe("approval links in JPYC", () => {
     const r: any = await requestPayment(params, { url: "https://api.k-agentpay.com/v1/airport/icn?lang=en", asset: "JPYC" }, ORIGIN, deps([usdcBase(), kaia]));
     expect(r.status).toBe("awaiting_approval");
     expect(r.payment).toMatchObject({ network: KAIA, chain: "Kaia", asset: "JPYC", price: "1.50 JPYC", sign_with: "Rabby / MetaMask" });
+  });
+
+  describe("Avalanche", () => {
+    const usdc = { ...usdcBase(), network: AVALANCHE, asset: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", extra: { name: "USD Coin", version: "2" } };
+    const gateway = { ...usdc, extra: { name: "GatewayWalletBatched", version: "1", verifyingContract: "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee" } };
+    const url = "https://api.x402toolshop.com/v1/weather";
+
+    it("pays USDC there when the seller takes it only there or the user asks; Base stays first at the same price", async () => {
+      const only: any = await requestPayment(params, { url }, ORIGIN, deps([usdc]));
+      expect(only.payment).toMatchObject({ network: AVALANCHE, chain: "Avalanche", asset: "USDC", sign_with: "Rabby / MetaMask" });
+      const both: any = await requestPayment(params, { url }, ORIGIN, deps([usdc, usdcBase()]));
+      expect(both.payment.network).toBe(BASE);
+      const asked: any = await requestPayment(params, { url, network: "avalanche" }, ORIGIN, deps([usdcBase(), usdc]));
+      expect(asked.payment.network).toBe(AVALANCHE);
+    });
+
+    it("pays JPYC there, after Polygon", async () => {
+      const jpyc = { ...jpycPolygon(1), network: AVALANCHE };
+      const only: any = await requestPayment(params, { url, asset: "JPYC" }, ORIGIN, deps([jpyc]));
+      expect(only.payment).toMatchObject({ network: AVALANCHE, asset: "JPYC", price: "1.00 JPYC" });
+      const both: any = await requestPayment(params, { url, asset: "JPYC" }, ORIGIN, deps([jpyc, jpycPolygon(1)]));
+      expect(both.payment.network).toBe(POLYGON);
+    });
+
+    it("never signs a Circle Gateway option", async () => {
+      const mixed: any = await requestPayment(params, { url }, ORIGIN, deps([gateway, usdc]));
+      expect(mixed.status).toBe("awaiting_approval");
+      const r: any = await requestPayment(params, { url }, ORIGIN, deps([gateway])).catch((e) => ({ status: "error", detail: e.details }));
+      expect(r.status).not.toBe("awaiting_approval");
+      expect(JSON.stringify(r)).toMatch(/Circle Gateway/);
+    });
   });
 
   it("buy_data finds our JPYC gateway for a Japanese request that names JPYC", async () => {

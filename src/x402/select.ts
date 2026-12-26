@@ -130,6 +130,10 @@ export function evaluate(accepts: Requirement[], ctx: SelectionContext): Candida
           const problem = r.assetInfo.transfer === "near-intents" ? entryProblem(r.raw) : `NEAR Intents is paid only in USDC on Arbitrum`;
           return problem ? { requirement: r, usable: false, reason: problem } : { requirement: r, usable: true };
         }
+        // Circle Gateway: signed for Circle's own contract, against a balance deposited there, not for the token.
+        if (r.extra?.name === "GatewayWalletBatched") {
+          return { requirement: r, usable: false, reason: "this option is paid from a Circle Gateway balance, which is not supported" };
+        }
         const asked = typeof r.extra?.assetTransferMethod === "string" ? r.extra.assetTransferMethod : "eip3009";
         if (asked !== r.assetInfo.transfer) {
           return {

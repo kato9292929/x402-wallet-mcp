@@ -13,6 +13,8 @@ export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export const POLYGON = "eip155:137";
 /** Kaia mainnet (JPYC only). */
 export const KAIA = "eip155:8217";
+/** Avalanche C-Chain (USDC and JPYC). */
+export const AVALANCHE = "eip155:43114";
 /** Arbitrum One: USDC sent through NEAR Intents to sellers that offer it, only when the user asks for Arbitrum. */
 export const ARBITRUM = "eip155:42161";
 /** Bitcoin Lightning mainnet (x402 `lnbtc`, BIP-122 genesis-hash reference). */
@@ -88,6 +90,18 @@ export const CHAINS = {
         ],
         explorerTx: (h) => `https://kaiascan.io/tx/${h}`,
     },
+    [AVALANCHE]: {
+        caip2: AVALANCHE,
+        name: "Avalanche",
+        family: "evm",
+        testnet: false,
+        usdc: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+        assets: [
+            { symbol: "USDC", address: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", decimals: 6, currency: "USD", transfer: "eip3009", eip712: { name: "USD Coin", version: "2" } },
+            { symbol: "JPYC", address: "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29", decimals: 18, currency: "JPY", transfer: "eip3009", eip712: { name: "JPY Coin", version: "1" } },
+        ],
+        explorerTx: (h) => `https://snowtrace.io/tx/${h}`,
+    },
     [ARBITRUM]: {
         caip2: ARBITRUM,
         name: "Arbitrum",
@@ -117,6 +131,7 @@ const V1_NAMES = {
     "solana-devnet": SOLANA_DEVNET,
     polygon: POLYGON,
     kaia: KAIA,
+    avalanche: AVALANCHE,
 };
 /** The networks a user can name (the `network` input): each maps to its mainnet and testnet. */
 export const NETWORK_NAMES = {
@@ -124,6 +139,7 @@ export const NETWORK_NAMES = {
     solana: [SOLANA, SOLANA_DEVNET],
     polygon: [POLYGON],
     kaia: [KAIA],
+    avalanche: [AVALANCHE],
     arbitrum: [ARBITRUM],
     lightning: [LNBTC],
 };
@@ -158,7 +174,7 @@ export function knownUsdAsset(network, asset) {
     const a = knownAsset(network, asset);
     return a?.currency === "USD" ? a : undefined;
 }
-/** "USDC (Base, Solana, Polygon), USDT (Solana, Polygon), JPYC (Polygon)" for the network mode's chains (Arbitrum only on request, so not listed). */
+/** "USDC (Base, Solana, Polygon, Avalanche), USDT (Solana, Polygon), JPYC (Polygon, Kaia, Avalanche)" for the network mode's chains (Arbitrum only on request, so not listed). */
 export function supportedAssetsText(testnet = false) {
     const by = new Map();
     for (const c of Object.values(CHAINS)) {

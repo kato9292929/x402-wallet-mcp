@@ -433,6 +433,13 @@ export const CHAIN_PARAMS = {
         rpcUrls: ["https://arb1.arbitrum.io/rpc"],
         blockExplorerUrls: ["https://arbiscan.io"],
     },
+    43114: {
+        chainId: "0xa86a",
+        chainName: "Avalanche C-Chain",
+        nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
+        rpcUrls: ["https://api.avax.network/ext/bc/C/rpc"],
+        blockExplorerUrls: ["https://snowtrace.io"],
+    },
     8217: {
         chainId: "0x2019",
         chainName: "Kaia",
