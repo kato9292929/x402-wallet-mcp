@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { handleMcp } from "../src/remote/http.js";
@@ -35,5 +35,14 @@ describe("the front page says what the remote server does", () => {
     expect(text).toContain(`at most ${n(c.perCallMaxJpy)} JPYC per payment and ${n(c.perSessionMaxJpy)} JPYC per 24 hours`);
     expect(text).toContain(`at most ${n(c.perCallMaxSats)} sats per payment and ${n(c.perSessionMaxSats)} sats per 24 hours`);
     expect(text).toContain(`up to ${n(c.perCallMaxFeeSats)} sats of it per payment`);
+  });
+
+  it("shows a logo, or initials, for every paid API", () => {
+    const entries = html.split('<li class="api">').slice(1);
+    for (const e of entries) {
+      const src = e.match(/^\s*<img class="api-logo" src="([^"]+)"/)?.[1];
+      if (src) expect(existsSync(new URL(`../public${src}`, import.meta.url)), src).toBe(true);
+      else expect(e).toMatch(/^\s*<span class="api-logo" aria-hidden="true">[A-Z]{2}<\/span>/);
+    }
   });
 });
