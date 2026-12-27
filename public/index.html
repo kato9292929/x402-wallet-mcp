@@ -125,7 +125,9 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 .paid-head span:first-child{color:var(--ink)}
 .api{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 22px}
 .api+.api{border-top:1px solid var(--line)}
-.api-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.api-logo{flex:none;box-sizing:border-box;width:36px;height:36px;padding:4px;border-radius:9px;background:#fff;object-fit:contain;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#3d3a8c}
+span.api-logo{background:#e6e4fa}
+.api-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
 .api-name{font-size:18px;font-weight:500;letter-spacing:-.01em}
 .api-sub{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .api-ep{align-self:flex-start;margin-top:4px;font-size:12.5px;color:var(--dim);background:none;padding:0}
@@ -273,6 +275,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
         <p class="paid-head"><span>Base</span><span>Rabby / MetaMask / Crossmint</span></p>
         <ul>
           <li class="api">
+            <img class="api-logo" src="/logos/exa.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Exa</span>
               <span class="api-sub">api.exa.ai · Web search</span>
@@ -284,6 +287,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/exa.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Exa</span>
               <span class="api-sub">api.exa.ai · Page contents</span>
@@ -295,6 +299,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/coingecko.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">CoinGecko</span>
               <span class="api-sub">pro-api.coingecko.com · On-chain pool search</span>
@@ -306,6 +311,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/coingecko.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">CoinGecko</span>
               <span class="api-sub">pro-api.coingecko.com · Bitcoin price (signed with Crossmint)</span>
@@ -317,6 +323,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/nansen.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Nansen</span>
               <span class="api-sub">api.nansen.ai · Smart money netflow</span>
@@ -328,6 +335,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/zerion.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Zerion</span>
               <span class="api-sub">api.zerion.io · Wallet transactions</span>
@@ -339,6 +347,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/glassnode.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Glassnode</span>
               <span class="api-sub">x402.glassnode.com · BTC daily close</span>
@@ -350,6 +359,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/stableenrich.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">StableEnrich</span>
               <span class="api-sub">stableenrich.dev · Web search (Exa)</span>
@@ -361,6 +371,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/stableenrich.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">StableEnrich</span>
               <span class="api-sub">stableenrich.dev · Web search (Firecrawl)</span>
@@ -372,6 +383,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <span class="api-logo" aria-hidden="true">AD</span>
             <div class="api-main">
               <span class="api-name">Agent Data</span>
               <span class="api-sub">agent-data-api.agentdata.workers.dev · Contract opportunities</span>
@@ -383,6 +395,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <span class="api-logo" aria-hidden="true">NZ</span>
             <div class="api-main">
               <span class="api-name">NZ Data</span>
               <span class="api-sub">nzdata.zakwins.workers.dev · New Zealand working days</span>
@@ -394,6 +407,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/webbersites.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">WebberSites</span>
               <span class="api-sub">api.webbersites.com · Data API</span>
@@ -404,6 +418,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <span class="api-logo" aria-hidden="true">KA</span>
             <div class="api-main">
               <span class="api-name">kagurazaka</span>
               <span class="api-sub">kagurazaka.dev · AI and Base tools</span>
@@ -414,6 +429,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/wickedapi.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">WickedAPI</span>
               <span class="api-sub">api.wickedapi.com · Trading data</span>
@@ -429,6 +445,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
         <p class="paid-head"><span>Solana</span><span>Phantom</span></p>
         <ul>
           <li class="api">
+            <img class="api-logo" src="/logos/nansen.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Nansen</span>
               <span class="api-sub">api.nansen.ai · On-chain analytics</span>
@@ -440,6 +457,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/nansen.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Nansen</span>
               <span class="api-sub">api.nansen.ai · Smart money netflow</span>
@@ -451,6 +469,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/twitterapi.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">twitterapi.io</span>
               <span class="api-sub">api.twitterapi.io · X (Twitter) posts</span>
@@ -462,6 +481,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/citable.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">citable.run</span>
               <span class="api-sub">citable.run · Search results</span>
@@ -473,6 +493,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/losbeto.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">losbeto</span>
               <span class="api-sub">api.losbeto.xyz · SEC filings</span>
@@ -484,6 +505,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/tanod.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Tanod</span>
               <span class="api-sub">tanod.dev · Token price and liquidity</span>
@@ -495,6 +517,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/xynaptic.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Xynaptic</span>
               <span class="api-sub">api.xynaptic.io · Crypto prices</span>
@@ -506,6 +529,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <span class="api-logo" aria-hidden="true">SO</span>
             <div class="api-main">
               <span class="api-name">solpulsedata</span>
               <span class="api-sub">solpulsedata.duckdns.org · Bitcoin cycle</span>
@@ -522,6 +546,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
         <p class="paid-head"><span>Polygon</span><span>Rabby / MetaMask</span></p>
         <ul>
           <li class="api">
+            <img class="api-logo" src="/logos/kakerapetit.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Kakerapetit</span>
               <span class="api-sub">api.kakerapetit.dev · Japanese company fundamentals (EDINET)</span>
@@ -533,6 +558,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/jin.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">JIN (JPYC gateway)</span>
               <span class="api-sub">jpyc.x402jp.com · Japan food inflation index</span>
@@ -544,6 +570,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/osd.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Onchain Stock Data (JPYC gateway)</span>
               <span class="api-sub">jpyc.x402jp.com · Japanese stock catalyst</span>
@@ -560,6 +587,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
         <p class="paid-head"><span>Lightning</span><span>Wallet of Satoshi</span></p>
         <ul>
           <li class="api">
+            <img class="api-logo" src="/logos/agentoracle.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Agent Oracle</span>
               <span class="api-sub">oracle.getfreequote.org · H100 GPU rental price trend</span>
@@ -572,6 +600,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/agentoracle.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Agent Oracle</span>
               <span class="api-sub">oracle.getfreequote.org · Cheapest A100 rental</span>
@@ -584,6 +613,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/bittuitive.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">BitTuitive</span>
               <span class="api-sub">api.bittuitive.ai · Bitcoin price, multi-source</span>
@@ -595,6 +625,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/llmops.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">LLMOps.Pro</span>
               <span class="api-sub">llmops-search.fly.dev · Web search</span>
@@ -606,6 +637,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
           </li>
           <li class="api">
+            <img class="api-logo" src="/logos/sats4ai.png" alt="" width="36" height="36" loading="lazy">
             <div class="api-main">
               <span class="api-name">Sats4AI</span>
               <span class="api-sub">sats4ai.com · Text generation</span>
