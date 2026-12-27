@@ -225,7 +225,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       <li class="card reveal">
         <span class="num">01</span>
         <h3>Connect it to Claude or Muse</h3>
-        <p>In Claude, open <b>Customize</b> → <b>Connectors</b>, choose <b>+ Add</b> → <b>Add custom connector</b>, paste the URL below, choose <b>No sign in</b> and <b>Add</b>. In Claude Code, run the command instead. Muse has no screen for the URL: send it the Muse message below in a chat, and it connects from its own environment and saves AgentPay402 as a skill (the first connection can take over 30 seconds). This one URL pays on Solana, Base, Polygon, Kaia and Avalanche: you connect Phantom or Rabby / MetaMask when you approve. It pays in USDC (Base, Solana, Polygon, Avalanche), USDT (Solana, Polygon) and JPYC (Polygon, Kaia, Avalanche).</p>
+        <p>In Claude, open <b>Customize</b> → <b>Connectors</b>, choose <b>+ Add</b> → <b>Add custom connector</b>, paste the URL below, choose <b>No sign in</b> and <b>Add</b>. In Claude Code, run the command instead. Muse has no screen for the URL: send it the Muse message below in a chat, and it connects from its own environment and saves AgentPay402 as a skill (the first connection can take over 30 seconds). This one URL pays on Solana, Base, Polygon, Kaia and Avalanche: you connect Phantom or Rabby / MetaMask when you approve. On Base you can also use a Crossmint wallet with a passkey, with no browser extension. It pays in USDC (Base, Solana, Polygon, Avalanche), USDT (Solana, Polygon) and JPYC (Polygon, Kaia, Avalanche), and in BTC over Lightning when you ask for it.</p>
         <div class="install">
     <div class="tabs" role="tablist" aria-label="Connect method">
             <button class="tab" role="tab" aria-selected="true" data-cmd="https://agentpay.x402jp.com/mcp">Claude</button>
@@ -254,7 +254,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       <li class="card reveal">
         <span class="num">03</span>
         <h3>Open the link and sign</h3>
-        <p>You get an approval link with the price, the payee, the API and the network. Sign in Phantom on Solana, or Rabby / MetaMask on Base, Polygon, Kaia and Avalanche. On a phone, open it in the Phantom app.</p>
+        <p>You get an approval link with the price, the payee, the API and the network. Sign in Phantom on Solana, or Rabby / MetaMask on Base, Polygon, Kaia and Avalanche. On a phone, open it in the Phantom app. On Base you can also sign with Crossmint (passkey), on a phone or a computer; see that wallet’s balance or send it elsewhere on the <a href="/wallet" style="text-decoration:underline;text-underline-offset:3px">wallet page</a>.</p>
       </li>
       <li class="card reveal">
         <span class="num">04</span>
@@ -267,10 +267,10 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
   <section class="block" id="paid" aria-labelledby="paid-title">
     <p class="kicker reveal">Paid through AgentPay402</p>
     <h2 class="h2 rainbow holo reveal" id="paid-title">APIs Claude has already paid for.</h2>
-    <p class="lede reveal">Real x402 purchases made from Claude with an approval link (JIN was also paid in JPYC from Muse), signed in a browser wallet and confirmed on chain (Nov 2026). Each “Paid” opens the transaction. Lightning (L402) payments were confirmed by checking that the SHA-256 of the preimage equals the invoice’s payment hash (Dec 2026); Lightning payments are not recorded on a blockchain, so their “Paid” opens the page of the node that issued the invoice.</p>
+    <p class="lede reveal">Real x402 purchases made from Claude with an approval link (JIN was also paid in JPYC from Muse), signed in the user’s own wallet and confirmed on chain, Nov–Dec 2026. Each “Paid” opens the transaction. Lightning (L402) payments were confirmed by checking that the SHA-256 of the preimage equals the invoice’s payment hash (Dec 2026); Lightning payments are not recorded on a blockchain, so their “Paid” opens the page of the node that issued the invoice.</p>
     <div class="paid-grid reveal">
       <div class="paid-col">
-        <p class="paid-head"><span>Base</span><span>Rabby / MetaMask</span></p>
+        <p class="paid-head"><span>Base</span><span>Rabby / MetaMask / Crossmint</span></p>
         <ul>
           <li class="api">
             <div class="api-main">
@@ -302,6 +302,17 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
             </div>
             <div class="api-side">
               <a class="paid" href="https://basescan.org/tx/0xa5c8b10b987960eb5f95d40262ba4fce8d6c592b33d1edd4029a901561e5aac5" rel="noopener" target="_blank">Paid ↗</a>
+              <span class="api-price">0.005 USDC</span>
+            </div>
+          </li>
+          <li class="api">
+            <div class="api-main">
+              <span class="api-name">CoinGecko</span>
+              <span class="api-sub">pro-api.coingecko.com · Bitcoin price (signed with Crossmint)</span>
+              <code class="api-ep">GET /api/v3/x402/simple/price</code>
+            </div>
+            <div class="api-side">
+              <a class="paid" href="https://basescan.org/tx/0xe18bf8f73cc4a3f520d9269eb1f2f5dabb537a05093f01f179940ed30295c1bd" rel="noopener" target="_blank">Paid ↗</a>
               <span class="api-price">0.005 USDC</span>
             </div>
           </li>
@@ -625,7 +636,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       </article>
       <article class="feat reveal">
         <h3>Spending limits</h3>
-        <p>At most $0.20 per payment and $1.00 per wallet per 24 hours; JPYC is counted apart, at most 15 JPYC per payment and 150 JPYC per 24 hours. You can lower them in your connector URL. The agent can’t change them.</p>
+        <p>At most $0.20 per payment and $1.00 per wallet per 24 hours; JPYC is counted apart, at most 15 JPYC per payment and 150 JPYC per 24 hours. Lightning (BTC) is counted per connection, at most 150 sats per payment and 1,500 sats per 24 hours; your wallet adds the routing fee, and up to 10 sats of it per payment counts toward the 24 hours. You can lower them in your connector URL. The agent can’t change them.</p>
       </article>
       <article class="feat reveal">
         <h3>Payment setup</h3>
@@ -644,8 +655,8 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
         <p>After paying, AgentPay402 finds the transfer on chain itself instead of trusting the seller’s reply. The same payment is never sent twice.</p>
       </article>
       <article class="feat reveal">
-        <h3>Recovers non-delivery</h3>
-        <p>If a seller takes the payment but doesn’t deliver, and it publishes Delivery Receipt keys, AgentPay402 fetches the response again with the same payment.</p>
+        <h3>Reports non-delivery</h3>
+        <p>If a seller takes the payment but doesn’t deliver, AgentPay402 says so, with the transaction it found on chain. The same payment is never sent twice.</p>
       </article>
       <article class="feat reveal">
         <h3>Explains every stop</h3>
@@ -655,7 +666,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
   </section>
 
   <section class="block" aria-labelledby="tools-title">
-    <p class="kicker reveal">9 tools</p>
+    <p class="kicker reveal">10 tools</p>
     <h2 class="h2 rainbow holo reveal" id="tools-title">What your agent can do with it.</h2>
     <dl class="tools reveal">
       <div><dt>buy_data</dt><dd>Find the API for the data you ask for and return your approval link, in one step.</dd></div>
@@ -664,6 +675,7 @@ background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
       <div><dt>check_seller</dt><dd>Run the pre-payment checks without paying.</dd></div>
       <div><dt>check_payment_requirements</dt><dd>See what an API asks for and whether it fits your limits.</dd></div>
       <div><dt>request_x402_payment</dt><dd>Prepare a payment and return your approval link.</dd></div>
+      <div><dt>submit_lightning_preimage</dt><dd>Hand over a Lightning payment’s preimage and get the result.</dd></div>
       <div><dt>get_x402_result</dt><dd>Get the response and on-chain result after you approve.</dd></div>
       <div><dt>get_wallet_balance</dt><dd>Read a wallet’s USDC balance.</dd></div>
       <div><dt>get_wallet_address</dt><dd>Show the paying address.</dd></div>
