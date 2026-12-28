@@ -1,3 +1,10 @@
+import { CROSSMINT_PRIVACY_URL, CROSSMINT_TERMS_URL } from "../notice.js";
+const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;text-underline-offset:2px">${text}</a>`;
+const TERMS_AND_PRIVACY = `${link(CROSSMINT_TERMS_URL, "Terms of Service")} and ${link(CROSSMINT_PRIVACY_URL, "Privacy Policy")}`;
+/** Shown where an existing Crossmint wallet is opened: whose wallet it is and under which terms. */
+export const CROSSMINT_PROVIDED_HTML = `<p class="lead" style="margin:10px 0 0">Your wallet is provided by Crossmint, Inc. under its ${TERMS_AND_PRIVACY}.</p>`;
+/** The box to tick before a passkey (and so a Crossmint wallet) is made. Off at first; passkeyLogin enables the button. */
+export const CROSSMINT_AGREE_HTML = `<label style="display:flex;gap:10px;align-items:flex-start;margin:0;font-size:13px;line-height:1.5;color:var(--muted);text-align:left"><input id="cmagree" type="checkbox" autocomplete="off" style="flex:0 0 auto;width:18px;height:18px;margin:1px 0 0;accent-color:#6fe3ff"><span>I agree to Crossmint’s ${TERMS_AND_PRIVACY}. This wallet is provided by Crossmint, Inc., for personal use only (not for a business), 18 or older.</span></label>`;
 /**
  * Browser code shared by the approval page and the wallet page (/wallet): the passkey login and the Crossmint wallet
  * that passkey signs for. It uses the page's d.crossmint (CrossmintPage, and openOnly on the wallet page), $, msg and
@@ -20,7 +27,11 @@ async function passkeyLogin(sdk) {
   if (!choice) {
     $("cmpk").hidden = false;
     msg("First time on this device? Create a passkey. Already made one (synced from your other device)? Use it.");
-    choice = await new Promise((res) => { $("cmpkuse").onclick = () => res("use"); $("cmpknew").onclick = () => res("new"); });
+    // A new wallet needs Crossmint's terms agreed to first.
+    const agree = $("cmagree"), make = $("cmpknew");
+    agree.onchange = () => { make.disabled = !agree.checked; };
+    agree.onchange();
+    choice = await new Promise((res) => { $("cmpkuse").onclick = () => res("use"); make.onclick = () => { if (agree.checked) res("new"); }; });
     $("cmpk").hidden = true;
   }
   if (choice === "new") {

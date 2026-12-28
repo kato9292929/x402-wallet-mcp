@@ -1,7 +1,7 @@
 import { BASE, CHAINS } from "../chains.js";
 import { APPROVAL_CSS, APPROVAL_FONTS } from "../providers/browser.js";
 import type { CrossmintPage } from "./crossmint.js";
-import { CROSSMINT_PASSKEY_JS } from "./crossmint-client.js";
+import { CROSSMINT_PASSKEY_JS, CROSSMINT_PROVIDED_HTML } from "./crossmint-client.js";
 
 /**
  * /wallet: the user's Crossmint wallet on Base. Shows its address and USDC balance and sends USDC to another address.
@@ -37,6 +37,7 @@ input{width:100%;font:16px inherit;font-family:inherit;background:transparent;co
 <div id="closed">
 <p class="lead">Open the wallet you made with a passkey to see its balance or send it to another wallet.</p>
 <div class="btns"><button id="open" class="go">Open with your passkey</button></div>
+${CROSSMINT_PROVIDED_HTML}
 <button id="other" class="link" hidden>Use another passkey</button>
 </div>
 <div id="wallet" hidden>

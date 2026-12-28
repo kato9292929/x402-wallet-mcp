@@ -4,6 +4,8 @@
  */
 export const TERMS_URL = "https://agentpay.x402jp.com/terms";
 export const PRIVACY_URL = "https://agentpay.x402jp.com/privacy";
+export const CROSSMINT_TERMS_URL = "https://www.crossmint.com/legal/terms-of-service";
+export const CROSSMINT_PRIVACY_URL = "https://www.crossmint.com/legal/privacy-policy";
 
 /** How long a payment's result is kept for get_x402_result (remote server). */
 export const RESULT_KEPT_MINUTES = 30;
@@ -78,6 +80,7 @@ export function showUserForApproval(
           "   Crossmint wallet that signs with a passkey or an emailed code (the same login finds the same wallet next time). Send test USDC on",
           "   Base Sepolia to the wallet address shown, from https://faucet.circle.com. Base Sepolia only, for testing. The first payment",
           "   first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys.",
+          `   The Crossmint wallet is provided under the Terms of Service of Crossmint, Inc. (${CROSSMINT_TERMS_URL}). It is for personal use only, not for a company's business.`,
         ]
       : []),
     ...(pay.crossmint === "passkey"
@@ -86,6 +89,7 @@ export function showUserForApproval(
           `   your Crossmint wallet and signs for it. Send ${pay.asset ?? "USDC"}${pay.chain ? ` on ${pay.chain}` : ""} to the wallet address shown, then sign with the same passkey.`,
           "   The first payment first puts the wallet on chain (a transaction with no value). AgentPay402 never holds the wallet's keys",
           "   and keeps no email: only the passkey's public key.",
+          `   The Crossmint passkey wallet is provided under the Terms of Service of Crossmint, Inc. (${CROSSMINT_TERMS_URL}). It is for personal use only, not for a company's business.`,
         ]
       : []),
     `3. Come back here and say "approved". ${agent.enStart} then fetches the result and shows you the data.`,
@@ -176,12 +180,14 @@ export function approvalMessages(t: ApprovalText): { en: string; ja: string } {
       ? [
           "   ブラウザのウォレットがない場合は、ページの「Sign with Crossmint (passkey)」を押します。初回はパスキーを作ります。このパスキーでCrossmintのウォレットが作られ、署名もこのパスキーで行います。",
           `   表示されたウォレットのアドレスに${t.chain ?? ""}の${t.asset ?? "USDC"}を送ってから、同じパスキーで署名してください。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはなく、メールアドレスも持ちません（持つのはパスキーの公開鍵だけです）。`,
+          `   Crossmintのパスキーウォレットは、Crossmint, Inc.の利用規約（${CROSSMINT_TERMS_URL} ）に基づいて提供されます。個人での利用に限られ、法人の業務には使えません。`,
         ]
       : []),
     ...(t.crossmint === "email"
       ? [
           "   ブラウザのウォレットがない場合は、ページの「Sign with Crossmint」を押します。Crossmintからメールで届くコードでログインし、パスキーかメールのコードで署名するCrossmintのウォレットを作ります（次回も同じログインで同じウォレットが出ます）。",
           "   表示されたウォレットのアドレスに、https://faucet.circle.com からBase SepoliaのテストUSDCを送ってください。テスト用で、Base Sepoliaだけです。最初の支払いの前に、ウォレットをチェーンに載せる取引（金額なし）が1回入ります。AgentPay402がウォレットの鍵を預かることはありません。",
+          `   Crossmintのウォレットは、Crossmint, Inc.の利用規約（${CROSSMINT_TERMS_URL} ）に基づいて提供されます。個人での利用に限られ、法人の業務には使えません。`,
         ]
       : []),
     `3. ここに戻って「承認した」と送ってください。${agent.ja}が結果を取ってきて、データを表示します。`,
