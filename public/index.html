@@ -90,6 +90,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;col
 .install{grid-column:2;grid-row:1 / span 3;align-self:center}
 .install .cmd{max-width:none}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.operator{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:18px;font-size:14px;color:var(--muted)}
+.operator a:hover{color:var(--ink)}
 .tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;border-top:1px solid var(--line)}
 .tools div{display:flex;flex-direction:column;gap:4px;padding:16px 0;border-bottom:1px solid var(--line)}
 .tools dt{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;color:var(--ink)}
@@ -145,7 +147,7 @@ span.api-logo{background:#e6e4fa}
 .api-hash code{color:var(--muted)}
 .api-hash.done code::after{content:" copied";color:#6ee7a8}
 .foot{max-width:1120px;margin:clamp(72px,10vw,128px) auto 0;padding:24px 0 40px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--dim)}
-.foot nav{display:flex;gap:20px}
+.foot nav{display:flex;flex-wrap:wrap;gap:8px 20px}
 .foot a{color:var(--muted)} .foot a:hover{color:var(--ink)}
 .reveal{opacity:0;transform:translateY(18px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
 .reveal.in{opacity:1;transform:none}
@@ -220,6 +222,26 @@ span.api-logo{background:#e6e4fa}
 </section>
 
 <main class="more">
+  <section class="block" id="safety" aria-labelledby="safety-title">
+    <p class="kicker reveal">Safety</p>
+    <h2 class="h2 rainbow holo reveal" id="safety-title">Your money stays in your wallet.</h2>
+    <div class="grid">
+      <article class="feat reveal">
+        <h3>We never hold it</h3>
+        <p>No deposits and no private keys. Payments go from your own wallet.</p>
+      </article>
+      <article class="feat reveal">
+        <h3>You approve each one</h3>
+        <p>Nothing is paid until you check the price and the provider and approve it in your wallet.</p>
+      </article>
+      <article class="feat reveal">
+        <h3>Limits by default</h3>
+        <p>$0.20 per payment and $1.00 per 24 hours. You can lower them; the agent can’t raise them.</p>
+      </article>
+    </div>
+    <p class="operator reveal"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="https://x402jp.com/">Operated by x402 Inc. (Tokyo, Japan)</a></p>
+  </section>
+
   <section class="block" id="how" aria-labelledby="how-title">
     <p class="kicker reveal">How to Pay</p>
     <h2 class="h2 rainbow holo reveal" id="how-title">Four steps. Claude buys, you sign.</h2>
@@ -721,13 +743,14 @@ span.api-logo{background:#e6e4fa}
   </section>
 
   <footer class="foot">
-    <span>AgentPay402</span>
+    <span>AgentPay402 · <a href="https://x402jp.com/">© 2026 x402 Inc.</a></span>
     <nav aria-label="Footer">
       <a href="https://github.com/kato9292929/x402-wallet-mcp">GitHub</a>
       <a href="https://probe.x402jp.com">Seller Probe</a>
       <a href="https://x402.org">x402</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
+      <a href="mailto:hello@x402jp.com">Contact: hello@x402jp.com</a>
     </nav>
   </footer>
 </main>

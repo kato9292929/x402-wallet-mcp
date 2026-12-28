@@ -37,6 +37,14 @@ describe("the front page says what the remote server does", () => {
     expect(text).toContain(`up to ${n(c.perCallMaxFeeSats)} sats of it per payment`);
   });
 
+  it("states the same default limits in the safety section, above How to Pay", () => {
+    const at = html.indexOf('id="safety"');
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(html.indexOf('id="how"'));
+    const c = DEFAULT_CONFIG;
+    expect(html.match(/<h3>Limits by default<\/h3>\s*<p>(.*?)<\/p>/s)?.[1]).toContain(`$${c.perCallMaxUsd} per payment and $${c.perSessionMaxUsd} per 24 hours`);
+  });
+
   it("shows a logo, or initials, for every paid API", () => {
     const entries = html.split('<li class="api">').slice(1);
     for (const e of entries) {
