@@ -79,6 +79,7 @@ background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#f
 #lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{color:#fff}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
+.keeps{margin:14px 0 0;text-align:center;text-wrap:balance;font-size:11px;line-height:1.5;color:var(--muted)}
 #msg.paid{font-weight:600;font-size:16px;background:linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff);-webkit-background-clip:text;background-clip:text;color:transparent}
 </style></head><body>
 <main class="card">
@@ -150,6 +151,7 @@ ${
 </div>
 </div>
 </div>
+<p class="keeps">AgentPay402 never holds your funds or keys. Operated by x402 Inc.</p>
 <p id="msg"></p>
 <a id="applink" class="applink" hidden>On a phone: open in the Phantom app</a>
 </main>
