@@ -87,7 +87,7 @@ The approval page can also sign with a Crossmint wallet instead of a browser wal
 
 With a passkey:
 
-1. Press **Sign with Crossmint (passkey)**. The first time, choose **Create a passkey**: your device makes a passkey for agentpay.x402jp.com. On another device where the passkey is synced (iCloud Keychain, Google Password Manager, 1Password, …), choose **Use my passkey**.
+1. Press **Sign with Crossmint (passkey)**. The first time, agree to Crossmint's terms and choose **Create a passkey**: your device makes a passkey for agentpay.x402jp.com. On another device where the passkey is synced (iCloud Keychain, Google Password Manager, 1Password, …), choose **Use my passkey**.
 2. AgentPay402 keeps only the passkey's public key and a random user id: no email or other personal data. It gives Crossmint a JWT for that user id (Bring Your Own Auth, custom JWT: RS256, `iss` the Crossmint project id, `aud` `crossmint.com`), checked with the public key at [`/.well-known/jwks.json`](https://agentpay.x402jp.com/.well-known/jwks.json). The login is kept on the device for 12 hours.
 3. The same passkey is the wallet's recovery method (its admin) and signs for it, so the user makes one passkey. It is not registered again as a delegated signer: Crossmint refuses that for the admin. Every signature asks for it (fingerprint, face or PIN). AgentPay402 never holds the wallet's keys.
 4. Send USDC on Base to the wallet address shown. The page checks the balance first and stops before anything is sent if it is not enough.

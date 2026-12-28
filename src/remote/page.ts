@@ -5,7 +5,7 @@ import { phantomBrowseLink, type PendingRecord } from "./payments.js";
 import { agentName } from "../notice.js";
 import { destinationText } from "../x402/near-intents.js";
 import { crossmintFor } from "./crossmint.js";
-import { CROSSMINT_PASSKEY_JS } from "./crossmint-client.js";
+import { CROSSMINT_AGREE_HTML, CROSSMINT_PASSKEY_JS, CROSSMINT_PROVIDED_HTML } from "./crossmint-client.js";
 
 // Pinned with Subresource Integrity: the page needs web3.js only to hand Phantom a transaction object.
 const SOLANA_WEB3 = {
@@ -74,9 +74,9 @@ ${APPROVAL_FONTS}
 #approve{flex:2}
 .btnlink{flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
 /* Every button the user presses to go ahead looks like Sign: a rainbow edge with plain white text. */
-#lnopen,#lnsend,#cmstart,#cmsend,#cmverify,#cmotpok{font-weight:600;letter-spacing:.01em;color:var(--ink);border:1.5px solid transparent;
+#lnopen,#lnsend,#cmstart,#cmpkuse,#cmpknew,#cmsend,#cmverify,#cmotpok{font-weight:600;letter-spacing:.01em;color:var(--ink);border:1.5px solid transparent;
 background:linear-gradient(#1b1b1e,#1b1b1e) padding-box,linear-gradient(90deg,#ff6a5c,#ffb347,#ffe46b,#7cf2a0,#6fe3ff,#8fa8ff,#c29bff) border-box}
-#lnopen span,#lnsend span,#cmstart span,#cmsend span,#cmverify span,#cmotpok span{color:#fff}
+#lnopen span,#lnsend span,#cmstart span,#cmpkuse span,#cmpknew span,#cmsend span,#cmverify span,#cmotpok span{color:#fff}
 .applink{display:block;text-align:center;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .applink:hover{color:var(--ink)}
 .keeps{margin:14px 0 0;text-align:center;text-wrap:balance;font-size:11px;line-height:1.5;color:var(--muted)}
@@ -128,7 +128,10 @@ ${
 <a id="cmwallet" class="applink" href="/wallet" target="_blank" rel="noopener" hidden>Your Crossmint wallet: balance and send</a>
 <div id="cmpk" hidden style="margin-top:10px">
 <p class="lead" style="margin:0 0 6px">Crossmint wallet with a passkey. AgentPay402 keeps only the passkey's public key: no email.</p>
-<div class="btns" style="margin-top:0"><button id="cmpkuse"><span>Use my passkey</span></button><button id="cmpknew"><span>Create a passkey (first time)</span></button></div>
+<div class="btns" style="margin-top:0"><button id="cmpkuse"><span>Use my passkey</span></button></div>
+${CROSSMINT_PROVIDED_HTML}
+<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">${CROSSMINT_AGREE_HTML}</div>
+<div class="btns" style="margin-top:12px"><button id="cmpknew" disabled><span>Create a passkey (first time)</span></button></div>
 </div>
 <div id="cmfund" hidden style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;text-align:left">
 <p id="cmfundhow" style="margin:0 0 10px;font-size:14px;line-height:1.6"></p>

@@ -2,6 +2,9 @@ import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BASE, BASE_SEPOLIA, SOLANA_DEVNET } from "../src/chains.js";
 import { crossmintFor, issueJwt, jwks, loginWithPasskey, passkeyChallenge, registerPasskey } from "../src/remote/crossmint.js";
+import { CROSSMINT_PASSKEY_JS } from "../src/remote/crossmint-client.js";
+import { approvalPage } from "../src/remote/page.js";
+import { approvalMessages } from "../src/notice.js";
 import { handleWalletAction, handleWalletPage } from "../src/remote/http.js";
 import { RATE_LIMIT_CALLS_PER_IP } from "../src/remote/limits.js";
 import { getStore, memoryStore } from "../src/remote/store.js";
@@ -186,5 +189,59 @@ describe("wallet page (/wallet)", () => {
     for (let i = 0; i <= RATE_LIMIT_CALLS_PER_IP && last === 200; i++) last = (await act("passkey-challenge", {}, "203.0.113.9")).status;
     expect(last).toBe(429);
     expect((await act("passkey-challenge", {}, "203.0.113.10")).status).toBe(200);
+  });
+});
+
+describe("Crossmint's terms", () => {
+  const TERMS = "https://www.crossmint.com/legal/terms-of-service";
+  const PRIVACY = "https://www.crossmint.com/legal/privacy-policy";
+  const setKeys = () => {
+    process.env.CROSSMINT_CLIENT_API_KEY_PRODUCTION = "ck_production_x";
+    process.env.CROSSMINT_PROJECT_ID_PRODUCTION = "p";
+    process.env.AGENTPAY_JWT_PRIVATE_KEY = rsaPem();
+  };
+
+  it("are linked on the approval page and /wallet, and creating a passkey starts disabled with the box off", async () => {
+    setKeys();
+    const rec = { id: "x", network: BASE, asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", symbol: "USDC", token: "t", input: { url: "https://e.x/y" }, price: "0.005 USDC", amount: "5000", payTo: "0x110cdBba7FE6434Ec4CE3464CC523942ad6Fb784", payer: "", expiresAt: Date.now() + 300000, state: "pending" };
+    const page = approvalPage(rec as never, ORIGIN);
+    const wallet = await (await handleWalletPage()).text();
+    for (const html of [page, wallet]) {
+      expect(html).toContain(`href="${TERMS}"`);
+      expect(html).toContain(`href="${PRIVACY}"`);
+      expect(html).toContain("Your wallet is provided by Crossmint, Inc. under its");
+    }
+    expect(page).toMatch(/<button id="cmpknew" disabled>/);
+    expect(page.match(/<input id="cmagree"[^>]*>/)?.[0]).not.toMatch(/\bchecked\b/);
+  });
+
+  it("must be agreed to before a passkey is made", async () => {
+    const els: Record<string, any> = {};
+    const $ = (id: string) => (els[id] ??= { checked: false });
+    let made = 0;
+    const sdk = { WebAuthnP256: { createCredential: async () => (made++, { id: "c", publicKey: { x: 1n, y: 2n } }) } };
+    const store = { getItem: () => null, setItem: () => {} };
+    const login = new Function("d", "$", "msg", "post", "localStorage", "location", CROSSMINT_PASSKEY_JS + "\nreturn passkeyLogin;")(
+      { crossmint: { env: "production" } }, $, () => {}, async () => ({ jwt: "j", exp: 1, passkey: {} }), store, { hostname: "agentpay.test" },
+    );
+    const done = login(sdk);
+    expect(els.cmpknew.disabled).toBe(true);
+    els.cmpknew.onclick();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(made).toBe(0);
+    els.cmagree.checked = true;
+    els.cmagree.onchange();
+    expect(els.cmpknew.disabled).toBe(false);
+    els.cmpknew.onclick();
+    await done;
+    expect(made).toBe(1);
+  });
+
+  it("are named in the chat text when a Crossmint passkey is offered", () => {
+    const base = { family: "evm" as const, price: "0.005 USDC", chain: "Base", asset: "USDC", approveUrl: "https://a.b/c" };
+    const m = approvalMessages({ ...base, crossmint: "passkey" });
+    for (const t of [m.en, m.ja]) expect(t).toContain(TERMS);
+    expect(m.ja).toContain("法人の業務には使えません");
+    expect(approvalMessages(base).ja).not.toContain(TERMS);
   });
 });
