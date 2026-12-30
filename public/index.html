@@ -82,11 +82,17 @@ html{scroll-behavior:smooth}
 .feat h3{margin-top:0}
 .card p,.feat p{font-size:15px;line-height:1.6;color:var(--muted)}
 .card b{color:var(--ink);font-weight:500}
-.updates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* Three articles in view; the rest by scrolling sideways. The bar stays visible to show there are more. */
+.updates{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 24px)/3);gap:12px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;padding-bottom:18px}
+.update{scroll-snap-align:start}
+.updates::-webkit-scrollbar{height:6px}
+.updates::-webkit-scrollbar-track{background:rgba(255,255,255,.06);border-radius:3px}
+.updates::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:3px}
+@supports (-moz-appearance:none){.updates{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) rgba(255,255,255,.06)}}
 .update{display:block;padding:0;overflow:hidden}
 .update:hover{border-color:rgba(255,255,255,.22)}
 .update img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
-.update div{padding:18px 22px 22px}
+.update div{padding:16px 18px 20px}
 .update h3{margin-top:0}
 .num{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;color:var(--ink);background:rgba(255,255,255,.06);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
@@ -164,7 +170,8 @@ span.api-logo{background:#e6e4fa}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:640px){
-  .steps,.grid,.updates,.tools,.paid-grid{grid-template-columns:minmax(0,1fr)}
+  .updates{grid-auto-columns:82%}
+  .steps,.grid,.tools,.paid-grid{grid-template-columns:minmax(0,1fr)}
   .paid-col+.paid-col{border-left:0;border-top:1px solid var(--line)}
   .paid-ln ul{grid-template-columns:minmax(0,1fr)}
   .paid-ln .api:nth-child(2){border-top:1px solid var(--line)}
@@ -234,7 +241,7 @@ span.api-logo{background:#e6e4fa}
   <section class="block" id="updates" aria-labelledby="updates-title">
     <p class="kicker reveal">Updates</p>
     <h2 class="h2 rainbow holo reveal" id="updates-title">Pay your way.</h2>
-    <div class="updates">
+    <div class="updates" tabindex="0" role="region" aria-labelledby="updates-title">
       <a class="card update reveal" href="/updates/crossmint">
         <img src="/updates/crossmint.webp" width="1920" height="1080" loading="lazy" alt="AgentPay402 and the Crossmint logo, with two phones showing an approval page and the wallet page">
         <div><h3>Crossmint passkey wallet</h3><p>Create a wallet with your fingerprint or face and pay in USDC on Base.</p></div>
