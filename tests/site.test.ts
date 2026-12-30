@@ -54,3 +54,32 @@ describe("the front page says what the remote server does", () => {
     }
   });
 });
+
+describe("the updates", () => {
+  const read = (p: string) => readFileSync(new URL(`../public${p}`, import.meta.url), "utf8");
+  const slugs = ["crossmint", "near-intents", "chains", "lightning"];
+
+  it("are linked from the front page and the list in the same order, and each has its route, page and images", async () => {
+    const { default: next } = await import("../next.config.mjs");
+    const routes = await next.rewrites();
+    for (const page of [html, read("/updates/index.html")])
+      expect([...page.matchAll(/<a class="card[^"]*" href="\/updates\/([a-z-]+)"/g)].map((m) => m[1])).toEqual(slugs);
+    expect(routes).toContainEqual({ source: "/updates", destination: "/updates/index.html" });
+    for (const s of slugs) {
+      expect(routes).toContainEqual({ source: `/updates/${s}`, destination: `/updates/${s}.html` });
+      for (const ext of ["webp", "png"]) expect(existsSync(new URL(`../public/updates/${s}.${ext}`, import.meta.url))).toBe(true);
+      expect(read(`/updates/${s}.html`)).toContain(`<link rel="canonical" href="https://agentpay.x402jp.com/updates/${s}">`);
+    }
+  });
+
+  it("state the default limits", () => {
+    const c = DEFAULT_CONFIG;
+    const n = (v: string) => Number(v).toLocaleString("en-US");
+    const chains = read("/updates/chains.html");
+    expect(chains).toContain(`$${c.perCallMaxUsd} per payment and $${c.perSessionMaxUsd} per 24 hours for USDC and USDT`);
+    expect(chains).toContain(`${n(c.perCallMaxJpy)} JPYC per payment and ${n(c.perSessionMaxJpy)} JPYC per 24 hours`);
+    const ln = read("/updates/lightning.html");
+    expect(ln).toContain(`${n(c.perCallMaxSats)} sats per payment and ${n(c.perSessionMaxSats)} sats per 24 hours`);
+    expect(ln).toContain(`up to ${n(c.perCallMaxFeeSats)} sats of it per payment`);
+  });
+});

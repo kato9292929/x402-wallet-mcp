@@ -1,11 +1,16 @@
 /** Remote server (app/): the route files only mount the handlers compiled into dist/remote. */
 export default {
-  // "/", "/terms" and "/privacy" show the static pages in public/.
+  // "/", "/terms", "/privacy" and "/updates" show the static pages in public/.
   async rewrites() {
     return [
       { source: "/", destination: "/index.html" },
       { source: "/terms", destination: "/terms.html" },
       { source: "/privacy", destination: "/privacy.html" },
+      { source: "/updates", destination: "/updates/index.html" },
+      { source: "/updates/crossmint", destination: "/updates/crossmint.html" },
+      { source: "/updates/near-intents", destination: "/updates/near-intents.html" },
+      { source: "/updates/chains", destination: "/updates/chains.html" },
+      { source: "/updates/lightning", destination: "/updates/lightning.html" },
     ];
   },
   typescript: { tsconfigPath: "tsconfig.next.json" },
