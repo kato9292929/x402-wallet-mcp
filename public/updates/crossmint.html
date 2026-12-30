@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crossmint passkey wallets: pay for APIs on Base with a fingerprint or face — AgentPay402</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/icon.png" type="image/png" sizes="512x512"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="description" content="Create a wallet on the AgentPay402 approval page and sign USDC payments on Base with a passkey. No wallet app or browser extension.">
+<link rel="canonical" href="https://agentpay.x402jp.com/updates/crossmint">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="AgentPay402">
+<meta property="og:url" content="https://agentpay.x402jp.com/updates/crossmint">
+<meta property="og:title" content="Crossmint passkey wallets: pay for APIs on Base with a fingerprint or face">
+<meta property="og:description" content="Create a wallet on the AgentPay402 approval page and sign USDC payments on Base with a passkey. No wallet app or browser extension.">
+<meta property="og:image" content="https://agentpay.x402jp.com/updates/crossmint.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="AgentPay402 and the Crossmint logo, with two phones showing an approval page and the wallet page">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#151517">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300..600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#151517;--ink:#ededed;--muted:#b4b4b8;--dim:#6e6e73;--line:rgba(255,255,255,.12);--gutter:clamp(16px,2.6vw,28px);
+  --sans:"Outfit",ui-sans-serif,system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:6px}
+.nav{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 var(--gutter)}
+.brand{font-size:20px;font-weight:500;letter-spacing:-.02em}
+.nav nav{display:flex;gap:20px;font-size:14px;color:var(--muted)}
+.nav nav a:hover,.nav nav a[aria-current]{color:var(--ink)}
+main{max-width:calc(720px + 2*var(--gutter));margin:0 auto;padding:clamp(40px,7vw,80px) var(--gutter) 0}
+h1{font-size:clamp(28px,4vw,40px);font-weight:500;letter-spacing:-.01em;line-height:1.3}
+.date{color:var(--dim);font-size:14px;margin:12px 0 40px}
+h2{font-size:19px;font-weight:500;margin:44px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
+p,li,td,th{font-size:15px;line-height:1.9;color:var(--muted)}
+p+p{margin-top:12px}
+ol,ul{padding-left:1.6em;margin:8px 0}
+ol ol,ul ul,ol ul,ul ol{margin:4px 0}
+li{margin:2px 0}
+li::marker{color:var(--dim)}
+.table{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--ink);font-weight:500;font-size:14px}
+tr:last-child td{border-bottom:none}
+.foot{max-width:760px;margin:80px auto 0;padding:24px var(--gutter) 40px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--dim)}
+.foot nav{display:flex;gap:20px}
+.foot a{color:var(--muted)} .foot a:hover{color:var(--ink)}
+.date{margin:0 0 12px}
+.banner{display:block;width:100%;height:auto;margin:32px 0 36px;border:1px solid var(--line);border-radius:16px}
+main p,main li{overflow-wrap:anywhere}
+main strong{color:var(--ink);font-weight:500}
+main p a,main li a,main td a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
+main p a:hover,main li a:hover,main td a:hover{text-decoration-color:var(--ink)}
+td,th{line-height:1.6}
+.next{display:flex;flex-wrap:wrap;gap:12px;margin-top:56px}
+.next a{padding:11px 18px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-weight:500}
+.next a:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
+.list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:36px}
+.card{display:block;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));transition:border-color .2s}
+.card:hover{border-color:rgba(255,255,255,.22)}
+.card img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
+.card div{padding:18px 22px 22px}
+.card h2{margin:0 0 8px;padding:0;border:0;font-size:18px}
+.card p{line-height:1.6}
+.card .date{font-size:13px;margin:0 0 6px}
+main.wide{max-width:calc(1120px + 2*var(--gutter))}
+.tm{max-width:calc(720px + 2*var(--gutter));margin:80px auto 0;padding:0 var(--gutter);font-size:12px;line-height:1.6;color:var(--dim)}
+.tm+.foot{margin-top:20px;max-width:calc(720px + 2*var(--gutter))}
+.wide~.tm,.wide~.foot{max-width:calc(1120px + 2*var(--gutter))}
+.foot nav{flex-wrap:wrap}
+@media (max-width:640px){.foot{flex-direction:column}.list{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/">AgentPay402</a>
+  <nav aria-label="Main"><a href="/updates">Updates</a><a href="/#how">How to Pay</a></nav>
+</header>
+<main>
+<p class="date"><time datetime="2026-12-30">December 30, 2026</time></p>
+<h1>Crossmint passkey wallets: pay for APIs on Base with a fingerprint or face</h1>
+<img class="banner" src="/updates/crossmint.webp" width="1920" height="1080" alt="AgentPay402 and the Crossmint logo, with two phones showing an approval page and the wallet page">
+<p>You can now approve a payment on Base without installing a wallet. Press <strong>Sign with Crossmint (passkey)</strong> on the approval page, and your device's fingerprint, face or PIN check creates a wallet and signs with it. It works on a phone or a computer.</p>
+<p>On December 24, 2026, we asked Claude for CoinGecko's Bitcoin price and approved the request this way. The payment was 0.005 USDC, and the price came back in the chat: 1 BTC at $47,812. <a href="https://basescan.org/tx/0xe18bf8f73cc4a3f520d9269eb1f2f5dabb537a05093f01f179940ed30295c1bd" target="_blank" rel="noopener">See the transaction on Basescan</a>.</p>
+<h2>How to use it</h2>
+<ol>
+<li>Ask Claude or Muse to buy data from an API that takes USDC on Base, and open the approval link.</li>
+<li>Press <strong>Sign with Crossmint (passkey)</strong>. The first time, agree to Crossmint's terms and choose <strong>Create a passkey (first time)</strong>. If you already have one, choose <strong>Use my passkey</strong>.</li>
+<li>Send a small amount of USDC on Base to the wallet address on the page.</li>
+<li>Ask for a new approval link if the first has expired (links last 5 minutes), then sign with your passkey.</li>
+<li>Go back to the chat and say "approved". The data appears there.</li>
+</ol>
+<p>Before its first payment, the wallet is put on chain with one extra transaction, so that sellers can check its signature. After that, each payment takes one signature.</p>
+<h2>Your balance</h2>
+<p>Open the <a href="/wallet">wallet page</a> with the same passkey to see your USDC on Base or send it to another address. Transfers cannot be undone.</p>
+<h2>Who holds the keys</h2>
+<p>Your passkey is both the wallet's signer and its recovery method. AgentPay402 keeps only the passkey's public key and a random user ID, with no email address. Without your passkey, we cannot move your funds.</p>
+<p>If you delete the passkey, the wallet can no longer be used. Keep only enough for a few purchases in it.</p>
+<h2>Replaceable signing keys</h2>
+<p>Crossmint wallets are smart contracts, so the signing key can be changed while the address and the assets stay where they are. That matters for the move to post-quantum signatures. Crossmint already offers post-quantum signing keys on Stellar and, as of December 2026, was aiming for January 2027 on Base, other EVM chains and Solana. We plan to test payments with them once they are available on Base.</p>
+<h2>Before you start</h2>
+<ul>
+<li>The wallet is provided by Crossmint, Inc. under its <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener">Terms of Service</a> and <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>. It is for individuals and cannot be used on behalf of a business.</li>
+<li>The passkey wallet pays in USDC on Base only.</li>
+</ul>
+<div class="next"><a href="/#how">Connect AgentPay402</a><a href="/updates">All updates</a></div>
+</main>
+<p class="tm">Company and product names are trademarks of their owners. Their use here does not indicate a partnership or endorsement.</p>
+<footer class="foot">
+  <span>AgentPay402 · <a href="https://x402jp.com/" target="_blank" rel="noopener">© 2026 x402 Inc.</a></span>
+  <nav aria-label="Footer"><a href="/">Home</a><a href="/updates">Updates</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</footer>
+</body>
+</html>

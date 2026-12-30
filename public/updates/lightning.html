@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lightning: API payments from 1 sat — AgentPay402</title><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/icon.png" type="image/png" sizes="512x512"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="description" content="Ask Claude to pay with Lightning, pay the invoice in your wallet app and get the data in the chat.">
+<link rel="canonical" href="https://agentpay.x402jp.com/updates/lightning">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="AgentPay402">
+<meta property="og:url" content="https://agentpay.x402jp.com/updates/lightning">
+<meta property="og:title" content="Lightning: API payments from 1 sat">
+<meta property="og:description" content="Ask Claude to pay with Lightning, pay the invoice in your wallet app and get the data in the chat.">
+<meta property="og:image" content="https://agentpay.x402jp.com/updates/lightning.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="AgentPay402 and the Bitcoin Lightning Network logo, with two phones showing an approval page for 5 sats and a list of paid APIs">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#151517">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300..600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#151517;--ink:#ededed;--muted:#b4b4b8;--dim:#6e6e73;--line:rgba(255,255,255,.12);--gutter:clamp(16px,2.6vw,28px);
+  --sans:"Outfit",ui-sans-serif,system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:6px}
+.nav{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 var(--gutter)}
+.brand{font-size:20px;font-weight:500;letter-spacing:-.02em}
+.nav nav{display:flex;gap:20px;font-size:14px;color:var(--muted)}
+.nav nav a:hover,.nav nav a[aria-current]{color:var(--ink)}
+main{max-width:calc(720px + 2*var(--gutter));margin:0 auto;padding:clamp(40px,7vw,80px) var(--gutter) 0}
+h1{font-size:clamp(28px,4vw,40px);font-weight:500;letter-spacing:-.01em;line-height:1.3}
+.date{color:var(--dim);font-size:14px;margin:12px 0 40px}
+h2{font-size:19px;font-weight:500;margin:44px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
+p,li,td,th{font-size:15px;line-height:1.9;color:var(--muted)}
+p+p{margin-top:12px}
+ol,ul{padding-left:1.6em;margin:8px 0}
+ol ol,ul ul,ol ul,ul ol{margin:4px 0}
+li{margin:2px 0}
+li::marker{color:var(--dim)}
+.table{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--ink);font-weight:500;font-size:14px}
+tr:last-child td{border-bottom:none}
+.foot{max-width:760px;margin:80px auto 0;padding:24px var(--gutter) 40px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--dim)}
+.foot nav{display:flex;gap:20px}
+.foot a{color:var(--muted)} .foot a:hover{color:var(--ink)}
+.date{margin:0 0 12px}
+.banner{display:block;width:100%;height:auto;margin:32px 0 36px;border:1px solid var(--line);border-radius:16px}
+main p,main li{overflow-wrap:anywhere}
+main strong{color:var(--ink);font-weight:500}
+main p a,main li a,main td a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
+main p a:hover,main li a:hover,main td a:hover{text-decoration-color:var(--ink)}
+td,th{line-height:1.6}
+.next{display:flex;flex-wrap:wrap;gap:12px;margin-top:56px}
+.next a{padding:11px 18px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-weight:500}
+.next a:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
+.list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:36px}
+.card{display:block;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));transition:border-color .2s}
+.card:hover{border-color:rgba(255,255,255,.22)}
+.card img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
+.card div{padding:18px 22px 22px}
+.card h2{margin:0 0 8px;padding:0;border:0;font-size:18px}
+.card p{line-height:1.6}
+.card .date{font-size:13px;margin:0 0 6px}
+main.wide{max-width:calc(1120px + 2*var(--gutter))}
+.tm{max-width:calc(720px + 2*var(--gutter));margin:80px auto 0;padding:0 var(--gutter);font-size:12px;line-height:1.6;color:var(--dim)}
+.tm+.foot{margin-top:20px;max-width:calc(720px + 2*var(--gutter))}
+.wide~.tm,.wide~.foot{max-width:calc(1120px + 2*var(--gutter))}
+.foot nav{flex-wrap:wrap}
+@media (max-width:640px){.foot{flex-direction:column}.list{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/">AgentPay402</a>
+  <nav aria-label="Main"><a href="/updates">Updates</a><a href="/#how">How to Pay</a></nav>
+</header>
+<main>
+<p class="date"><time datetime="2026-12-30">December 30, 2026</time></p>
+<h1>Lightning: API payments from 1 sat</h1>
+<img class="banner" src="/updates/lightning.webp" width="1920" height="1080" alt="AgentPay402 and the Bitcoin Lightning Network logo, with two phones showing an approval page for 5 sats and a list of paid APIs">
+<p>AgentPay402 also pays for APIs in BTC over the Lightning Network. Ask for Lightning, pay the invoice in your wallet app, and the data comes back to the chat.</p>
+<p>In December 2026 we completed five Lightning purchases with Wallet of Satoshi, from 1 to 50 sats each.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table"><table>
+<thead><tr><th scope="col">API</th><th scope="col">Data</th><th scope="col">Price</th></tr></thead>
+<tbody>
+<tr><td>Agent Oracle</td><td>H100 GPU rental price trend</td><td>1 sat</td></tr>
+<tr><td>Agent Oracle</td><td>Cheapest A100 rental</td><td>1 sat</td></tr>
+<tr><td>BitTuitive</td><td>Bitcoin price from several sources</td><td>5 sats</td></tr>
+<tr><td>Sats4AI</td><td>Text generation</td><td>40 sats</td></tr>
+<tr><td>LLMOps.Pro</td><td>Web search</td><td>50 sats</td></tr>
+</tbody></table></div>
+<h2>How to use it</h2>
+<ol>
+<li>Ask for Lightning by name: "Buy https://api.bittuitive.ai/api/v1/data/btc_price with Lightning."</li>
+<li>Open the approval link. If you are on a computer, scan the page's QR code with your phone's camera, not with the wallet's scanner.</li>
+<li>On the phone, press <strong>Pay in a wallet app on this device</strong> and pay the invoice.</li>
+<li>Copy the payment's preimage from your wallet, paste it on the page and press <strong>Send preimage</strong>. In Wallet of Satoshi, open the payment and then <strong>Advanced</strong>. You can also give the preimage to Claude in the chat.</li>
+<li>Go back to the chat and say "approved".</li>
+</ol>
+<p>The preimage is the proof that the invoice was paid. AgentPay402 checks that its SHA-256 hash matches the payment hash in the invoice.</p>
+<h2>Limits and fees</h2>
+<p>The default limits are 150 sats per payment and 1,500 sats per 24 hours. Your wallet adds its routing fee on top, and up to 10 sats of it per payment counts toward the 24-hour limit. Lightning payments cannot be refunded.</p>
+<p>AgentPay402 uses Lightning only when you ask for it. It works with sellers that accept L402 or the Lightning option of x402.</p>
+<div class="next"><a href="/#how">Connect AgentPay402</a><a href="/updates">All updates</a></div>
+</main>
+<p class="tm">Company and product names are trademarks of their owners. Their use here does not indicate a partnership or endorsement.</p>
+<footer class="foot">
+  <span>AgentPay402 · <a href="https://x402jp.com/" target="_blank" rel="noopener">© 2026 x402 Inc.</a></span>
+  <nav aria-label="Footer"><a href="/">Home</a><a href="/updates">Updates</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</footer>
+</body>
+</html>
