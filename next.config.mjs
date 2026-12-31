@@ -13,6 +13,8 @@ export default {
       { source: "/updates/lightning", destination: "/updates/lightning.html" },
     ];
   },
+  // The site does not use next/image: this turns off the image conversion endpoint (/_next/image).
+  images: { unoptimized: true },
   typescript: { tsconfigPath: "tsconfig.next.json" },
   serverExternalPackages: [
     "@coinbase/cdp-sdk",

@@ -1,0 +1,30 @@
+# Weekly update PRs. The packages that touch payments or serve the site each come in their own PR;
+# everything else comes in one. Nothing is merged automatically.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      x402:
+        patterns: ["@x402/*"]
+      viem:
+        patterns: ["viem"]
+      solana:
+        patterns: ["@solana/*"]
+      crossmint:
+        patterns: ["@crossmint/*"]
+      next:
+        patterns: ["next"]
+      others:
+        patterns: ["*"]
+        exclude-patterns: ["@x402/*", "viem", "@solana/*", "@crossmint/*", "next"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

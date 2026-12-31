@@ -37,8 +37,8 @@ const lnbtcAccept = () => ({
   maxTimeoutSeconds: 480,
   extra: { assetTransferMethod: "bolt11", paymentFlow: "upfront", requestHash: REQ_HASH, requestBindingProfile: "http:1", requestBindingParams: { headers: [] }, invoice: invoice({ descriptionHash: REQ_HASH }) },
 });
-const lnbtc402 = () => {
-  const pr = { x402Version: 2, resource: { url: URL_ }, accepts: [lnbtcAccept()] };
+const lnbtc402 = (accept = lnbtcAccept()) => {
+  const pr = { x402Version: 2, resource: { url: URL_ }, accepts: [accept] };
   return new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(pr)).toString("base64") } });
 };
 
@@ -112,12 +112,14 @@ describe("local Lightning over NWC (no approval step)", () => {
   });
 
   it("x402 lnbtc: PAYMENT-SIGNATURE carries the accepted terms and the preimage", async () => {
-    const { requester, sent } = setup(() => lnbtc402(), ok);
+    // One invoice for the whole test: a second one, made in the next second, would differ.
+    const accept = lnbtcAccept();
+    const { requester, sent } = setup(() => lnbtc402(accept), ok);
     const r: any = await requester.request({ url: URL_ });
     expect(r.status).toBe("fulfilled");
     const payload = JSON.parse(Buffer.from(sent[0].get("payment-signature")!, "base64").toString());
     expect(payload).toMatchObject({ x402Version: 2, resource: { url: URL_ }, accepted: { scheme: "exact", network: LNBTC, amount: "5000", payTo: PAY_TO }, payload: { preimage: PREIMAGE } });
-    expect(payload.accepted.extra.invoice).toBe(lnbtcAccept().extra.invoice);
+    expect(payload.accepted.extra.invoice).toBe(accept.extra.invoice);
     expect(r.lightning.protocol).toBe("lnbtc");
   });
 
