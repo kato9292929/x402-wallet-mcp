@@ -23,6 +23,7 @@ import { chainReader, checkSmartWalletSignature } from "./smart-signature.js";
 import { lightningPaymentHeaders } from "../x402/lightning-headers.js";
 import { PaymentError, X402Requester } from "../x402/request.js";
 import { configFor } from "./params.js";
+import { counts } from "./store.js";
 import { MAX_PENDING_TOTAL, pendingBuckets } from "./limits.js";
 import { AddressWallet } from "./wallet.js";
 /**
@@ -65,6 +66,8 @@ const K = {
     done: (id) => `ap:d:${id}`,
     /** NEAR Intents: the quote of a request and, once sent, its deposit. Kept until the quote's token expires. */
     near: (id) => `ap:ni:${id}`,
+    /** Lightning: the invoices shown for a request, kept after its link ends, for a proof of payment that comes late. */
+    invoices: (id) => `ap:li:${id}`,
 };
 const DONE_TTL_S = 7 * 24 * 3600;
 // bigint-safe JSON (a selected requirement carries priceMicros as bigint)
@@ -82,12 +85,62 @@ export class FlowError extends Error {
 /** What `addr` paid in the last 24 hours in `currency` (micro-units). Entries without a currency are USD. */
 async function spent24h(store, addr, currency = "USD", now = Date.now()) {
     const list = (await store.get(K.spent(addr))) ?? [];
-    return list.filter((e) => now - e.t < DAY_S * 1000 && (e.c ?? "USD") === currency).reduce((a, e) => a + BigInt(e.m), 0n);
+    return list.filter((e) => counts(e, now, DAY_S * 1000) && (e.c ?? "USD") === currency).reduce((a, e) => a + BigInt(e.m), 0n);
 }
-async function addSpent(store, addr, micros, currency = "USD", now = Date.now()) {
-    const list = ((await store.get(K.spent(addr))) ?? []).filter((e) => now - e.t < DAY_S * 1000);
-    list.push({ t: now, m: micros.toString(), ...(currency === "USD" ? {} : { c: currency }) });
-    await store.set(K.spent(addr), list, DAY_S);
+/** The addresses in the connection URL, each once: one address can pay on several chains (Base and Polygon). */
+async function addressesOf(params) {
+    const wallet = new AddressWallet(params);
+    const out = new Set();
+    for (const c of wallet.chains())
+        if (wallet.knows(c))
+            out.add(await wallet.address(c));
+    return [...out];
+}
+/**
+ * Counts a payment against the 24-hour total before it is sent, checking the limit in the same step. Returns false when
+ * it would go over. The total covers the same addresses as requesterFor (Lightning: the connection). `until` / `askFrom`:
+ * for a payment the user makes outside this server (SpendEntry's x / w).
+ */
+async function reserveSpend(deps, rec, micros, currency, limit, o = {}) {
+    const now = Date.now();
+    const sumKeys = currency === "SAT" || limit === null ? [] : (await addressesOf(rec.params)).map(K.spent);
+    return deps.store.reserve({
+        key: K.spent(rec.payer),
+        sumKeys,
+        entry: {
+            t: o.at ?? now,
+            m: micros.toString(),
+            ...(currency === "USD" ? {} : { c: currency }),
+            id: rec.id,
+            ...(o.until === undefined ? {} : { x: o.until }),
+            ...(o.askFrom === undefined ? {} : { w: o.askFrom }),
+        },
+        limit,
+        now,
+        windowMs: DAY_S * 1000,
+    });
+}
+/**
+ * NEAR Intents deposits that were offered but never seen: past the time to send, the chain says whether the transfer was
+ * made. Found: it stays counted. None: it is taken off. Not readable: it stays counted and is asked again next time.
+ */
+async function settleOverdueDeposits(params, deps) {
+    const now = Date.now();
+    for (const addr of await addressesOf(params)) {
+        const due = ((await deps.store.get(K.spent(addr))) ?? []).filter((e) => e.id && e.w !== undefined && e.w < now && counts(e, now, DAY_S * 1000));
+        await Promise.all(due.map(async (e) => {
+            const n = await deps.store.get(K.near(e.id));
+            if (!n)
+                return deps.store.release(K.spent(addr), e.id);
+            if (n.tx || n.fromBlock === null)
+                return;
+            const found = await findDeposit(readEvm(deps), n.quoted, n.fromBlock).catch(() => undefined);
+            if (found)
+                await keepDeposit(n, found, deps);
+            else if (found === null)
+                await deps.store.release(K.spent(addr), e.id);
+        }));
+    }
 }
 function netFailuresIn(store) {
     return {
@@ -105,14 +158,9 @@ const log = async (entry) => {
 /** A requester with the shared checks, set up for this owner (limits from the URL, 24-hour total from the store). */
 export async function requesterFor(params, deps) {
     const wallet = new AddressWallet(params);
-    // One address can pay on several chains (the EVM address on Base and Polygon): count each address once.
-    const addrs = new Set();
-    for (const c of wallet.chains())
-        if (wallet.knows(c))
-            addrs.add(await wallet.address(c));
     let usd = 0n;
     let jpy = 0n;
-    for (const a of addrs) {
+    for (const a of await addressesOf(params)) {
         usd += await spent24h(deps.store, a, "USD");
         jpy += await spent24h(deps.store, a, "JPY");
     }
@@ -159,6 +207,7 @@ export function phantomBrowseLink(pageUrl, origin) {
 }
 // ------------------------------------------------------------------ request_x402_payment
 export async function requestPayment(params, input, origin, deps, opts = {}) {
+    await settleOverdueDeposits(params, deps);
     const requester = await requesterFor(params, deps);
     const prep = await requester.prepare(input);
     if (prep.kind === "result")
@@ -572,6 +621,8 @@ export async function submitPreimage(id, preimage, deps) {
         throw new FlowError("No such request.", 404);
     const p = await deps.store.get(K.pending(id));
     if (!p) {
+        if (await latePreimage(id, null, preimage, deps))
+            return getResult(id, deps);
         const r = await deps.store.get(K.result(id));
         if (r)
             return { request_id: id, ...r };
@@ -584,13 +635,56 @@ export async function submitPreimage(id, preimage, deps) {
     await signAndPay(id, p.token, preimage, deps);
     return getResult(id, deps);
 }
+/**
+ * Lightning: a proof of payment that comes after its link has ended. The money has moved, so it is always counted, whatever
+ * the limit; the seller's time for it is over, so it is not sent. Returns null when this is not such a proof.
+ */
+async function latePreimage(id, token, preimage, deps) {
+    const l = await deps.store.get(K.invoices(id));
+    if (!l || (token !== null && token !== l.rec.token))
+        return null;
+    const proof = preimage.trim().toLowerCase();
+    const paid = l.issued.find((i) => preimageMatches(proof, i.paymentHash));
+    if (!paid)
+        return null;
+    if (await deps.store.get(K.lock(id)))
+        return null;
+    const before = await deps.store.get(K.result(id));
+    if (before && before.paid !== false)
+        return before;
+    // Already sent to the seller, and its full result is no longer kept.
+    const ended = await deps.store.get(K.done(id));
+    if (!before && ended?.status && ended.paid !== false)
+        return null;
+    await reserveSpend(deps, l.rec, BigInt(l.charge), "SAT", null);
+    const result = {
+        url: l.rec.input.url,
+        status: "not_delivered",
+        paid: true,
+        settlement: "verified",
+        message: "The invoice was paid, but the proof came after this link had ended, so it was not sent to the seller and no data was returned. It counts toward the 24-hour total.",
+        lightning: {
+            protocol: paid.scheme === L402_SCHEME ? "l402" : "lnbtc",
+            payment_hash: paid.paymentHash,
+            delivered: false,
+            preimage: proof,
+            proof: "SHA-256(preimage) equals the invoice's payment hash: paid.",
+            note: "Lightning has no refund; the preimage and the original invoice are the proof of payment, to take up with the seller.",
+        },
+    };
+    await finishWith(l.rec, result, deps);
+    return result;
+}
 export async function rejectPayment(id, token, deps) {
     const rec = await pendingFor(id, token, deps);
     if (await deps.store.get(K.lock(id)))
         throw new FlowError("This payment is being processed.", 409);
-    if ((await deps.store.get(K.near(id)))?.tx)
+    const near = await deps.store.get(K.near(id));
+    if (near?.tx)
         throw new FlowError("The deposit was already sent, so this payment can no longer be rejected.", 409);
-    await deps.store.del(K.near(id));
+    // The deposit address was shown: a transfer to it is still looked for before its reservation is taken off.
+    if (near)
+        await deps.store.set(K.near(id), { ...near, rejected: true }, nearTtl(near));
     await finishWith(rec, { url: rec.input.url, status: "blocked", blocked_reason: "not_approved", paid: false, message: "The user rejected the payment. Nothing was signed or paid." }, deps);
     return { ok: true };
 }
@@ -728,6 +822,7 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         }
     }
     // Check everything again now, against a fresh 402.
+    await settleOverdueDeposits(rec.params, deps);
     const requester = await requesterFor(rec.params, deps);
     const prep = await requester.prepare(rec.input);
     if (prep.kind === "result") {
@@ -776,6 +871,20 @@ export async function buildPayment(id, token, deps, payerFromPage) {
         // turned away while the seller would still take it.
         const until = Math.max(rec.expiresAt, (prep.lightning.expiresAt + 60) * 1000);
         const ttl = Math.max(BUILD_TTL_S, Math.ceil((until - Date.now()) / 1000));
+        // The user pays in their wallet and the proof comes after, so the limit is checked here, before the invoice is
+        // shown. Unpaid, it stops counting when the invoice can no longer be used.
+        const charge = SpendGuard.charge(prep.cfg, sel.priceMicros, "SAT");
+        if (!(await reserveSpend(deps, rec, charge, "SAT", SpendGuard.total(prep.cfg, "SAT"), { until }))) {
+            const message = `Price ${formatAssetAmount(sel.priceMicros, sel.assetInfo)} would exceed the 24-hour limit for Lightning. No invoice was shown and nothing was paid.`;
+            await finishWith(rec, { url: rec.input.url, status: "blocked", blocked_reason: "over_cap", paid: false, message }, deps);
+            throw new FlowError(message, 409);
+        }
+        const invoices = {
+            rec,
+            charge: charge.toString(),
+            issued: [...issued, { prep: record.prep, lightning: prep.lightning }].map((i) => ({ paymentHash: i.lightning.paymentHash, scheme: sel.scheme })),
+        };
+        await deps.store.set(K.invoices(id), invoices, ttl + DAY_S);
         await deps.store.set(K.build(id), record, ttl);
         await deps.store.set(K.pending(id), { ...rec, state: "signing", expiresAt: until }, ttl);
         return lightningForPage(prep, prep.lightning);
@@ -1149,6 +1258,11 @@ async function attachSignature(b, payer, signature, signedTx, want, reader = cha
 }
 export async function signAndPay(id, token, signature, deps, signedTx, setupTx) {
     const signedAt = Date.now();
+    if (token && !(await deps.store.get(K.pending(id)))) {
+        const late = await latePreimage(id, token, signature, deps);
+        if (late)
+            return { status: late.status, paid: late.paid, explorer: null, message: late.message };
+    }
     const rec = await pendingFor(id, token, deps);
     if (rec.destination)
         return reportDeposit(rec, signature, deps);
@@ -1193,6 +1307,26 @@ export async function signAndPay(id, token, signature, deps, signedTx, setupTx) 
         landBy: landDeadline(b, payment),
     };
     await deps.store.set(K.sent(id), sent, SENT_TTL_S);
+    // Counted before it is sent, in one step with the limit check: other payments may have been made since this one was
+    // prepared. A Lightning payment is already made (the preimage proves it), so it is counted whatever the total is.
+    const currency = prep.selected.currency ?? "USD";
+    let within;
+    try {
+        within = await reserveSpend(deps, rec, BigInt(sent.priceMicros), currency, b.family === "lightning" ? null : SpendGuard.total(prep.cfg, currency));
+    }
+    catch (err) {
+        console.error(`[agentpay402] could not reserve ${id}: ${err.message}`);
+        await deps.store.del(K.sent(id));
+        await deps.store.del(K.lock(id));
+        throw new FlowError(b.family === "lightning"
+            ? "The proof of payment could not be recorded, so it was not sent to the seller yet. Do not pay again: send the same preimage again."
+            : "The payment was signed but not sent: the 24-hour limit could not be checked. Nothing was paid. Press again.", 503);
+    }
+    if (!within) {
+        const message = "The payment was signed but not sent, because it would go over your 24-hour limit. Nothing was paid.";
+        await finishWith(rec, { url: rec.input.url, status: "blocked", blocked_reason: "over_cap", paid: false, message }, deps);
+        return { status: "blocked", paid: false, explorer: null, message };
+    }
     let failed = null;
     try {
         result = await requester.payPrepared(prep, payment);
@@ -1247,9 +1381,9 @@ export async function signAndPay(id, token, signature, deps, signedTx, setupTx) 
             ...(delivered ? {} : { note: "Paid but not delivered. Lightning has no refund; the preimage and the original invoice are the proof of payment, to take up with the seller." }),
         };
     }
-    if (result.paid !== false) {
-        await addSpent(deps.store, rec.payer, SpendGuard.charge(prep.cfg, BigInt(prep.selected.priceMicros ?? 0n), prep.selected.currency ?? "USD"), prep.selected.currency ?? "USD");
-    }
+    // Nothing was paid: it no longer counts. Paid, or not known, it stays reserved.
+    if (result.paid === false)
+        await deps.store.release(K.spent(rec.payer), id);
     await finishWith(rec, result, deps);
     return {
         status: result.status,
@@ -1366,6 +1500,12 @@ async function buildDeposit(rec, deps) {
             throw await stop("over_cap", err.message);
         }
         n.rec = { ...rec, amount: quoted.amount, price: price.text, priceUsd: formatMicros(price.micros), state: "signing", expiresAt: Date.parse(quoted.extra.refundDeadline) };
+        // The user sends it from their own wallet, so the limit is checked and the amount counted before the deposit address
+        // is shown. If no transfer is found after the time to send, it is taken off.
+        const askFrom = Date.parse(quoted.extra.refundDeadline) + DEPOSIT_GONE_MS;
+        if (!(await reserveSpend(deps, n.rec, price.micros, "USD", SpendGuard.total(prep.cfg, "USD"), { askFrom }))) {
+            throw await stop("over_cap", `Price ${price.text} would exceed the 24-hour limit.`);
+        }
         // Kept before the user sends: without the token in it, a delivered payment could not be redeemed.
         await deps.store.set(K.near(rec.id), n, nearTtl(n));
         await deps.store.set(K.pending(rec.id), n.rec, Math.ceil((n.rec.expiresAt - Date.now()) / 1000) + RESULT_TTL_S);
@@ -1380,8 +1520,9 @@ const nearTtl = (n) => Math.max(3600, Math.ceil((tokenExpiry(n.quoted.extra.oper
 async function keepDeposit(n, tx, deps) {
     const next = { ...n, tx: tx.toLowerCase(), sentAt: n.sentAt ?? Date.now() };
     await deps.store.set(K.near(n.rec.id), next, nearTtl(n));
-    if (await deps.store.setIfAbsent(`ap:ns:${n.rec.id}`, 1, nearTtl(n)))
-        await addSpent(deps.store, n.rec.payer, nearPrice(n).micros);
+    // A payment made before reservations had ids was counted under this flag, without its id.
+    if (!(await deps.store.get(`ap:ns:${n.rec.id}`)))
+        await reserveSpend(deps, n.rec, nearPrice(n).micros, "USD", null);
     return next;
 }
 /** The page reports the transaction the wallet sent. Reporting it again only asks for the outcome again. */
@@ -1397,7 +1538,7 @@ async function reportDeposit(rec, tx, deps) {
 /** get_x402_result for a NEAR Intents payment: null when this request has no quote. */
 async function nearResult(id, deps) {
     let n = await deps.store.get(K.near(id));
-    if (!n)
+    if (!n || n.rejected)
         return null;
     if (!n.tx) {
         // The page did not report a transaction (it was closed, or the user has not sent yet): the chain tells.
@@ -1409,6 +1550,7 @@ async function nearResult(id, deps) {
         else {
             const over = Date.now() > Date.parse(n.quoted.extra.refundDeadline) + DEPOSIT_GONE_MS;
             if (over && found === null) {
+                await deps.store.release(K.spent(n.rec.payer), id);
                 await deps.store.del(K.near(id));
                 return { request_id: id, status: "expired", paid: false, message: "The time to send passed and no transfer reached the deposit address. Nothing was paid." };
             }
@@ -1472,7 +1614,7 @@ async function redeemDeposit(n, deps) {
                 },
             };
             if (full.paid === false)
-                await addSpent(deps.store, n.rec.payer, -nearPrice(n).micros);
+                await deps.store.release(K.spent(n.rec.payer), id, { m: nearPrice(n).micros.toString() });
             await finishWith(n.rec, full, deps);
             await deps.store.del(K.near(id));
             console.log(`[agentpay402] near-intents ${JSON.stringify({ id, status: full.status, paid: full.paid, reason: full.reason, near_intents: full.near_intents, timing: full.timing })}`);
@@ -1575,11 +1717,13 @@ async function resolveSent(id, deps, now = false) {
         return waiting("The payment was sent; waiting for the seller's answer.");
     if (!(await deps.store.setIfAbsent(`ap:x:${id}`, t, 60)))
         return waiting("The payment's outcome is being checked.");
+    // Reserved when it was sent, so this changes nothing; it only adds a payment sent before reservations were made.
+    const countSent = () => reserveSpend(deps, s.rec, BigInt(s.priceMicros), s.currency ?? "USD", null, { at: s.sentAt });
     try {
         const base = { url: s.rec.input.url, ...s.diagnostics };
         if (!s.payerKey) {
             const result = { ...base, status: "not_delivered", paid: null, settlement: "unknown", message: "The seller did not answer and the payment could not be looked up on chain. It was not re-sent and is counted as spent." };
-            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros), s.currency ?? "USD");
+            await countSent();
             await finishWith(s.rec, result, deps);
             return result;
         }
@@ -1589,12 +1733,13 @@ async function resolveSent(id, deps, now = false) {
         if (chain.settlement === "verified") {
             const tx = chain.tx ? { network: s.rec.network, tx: chain.tx, explorer: CHAINS[s.rec.network]?.explorerTx(chain.tx) } : null;
             const result = { ...base, status: "not_delivered", paid: true, settlement: "verified", tx, message: "The seller did not answer, but the transfer is on chain: paid and not delivered." };
-            await addSpent(deps.store, s.rec.payer, BigInt(s.priceMicros), s.currency ?? "USD");
+            await countSent();
             await finishWith(s.rec, result, deps);
             return result;
         }
         if (chain.settlement === "not_found" && t > s.landBy) {
             const result = { ...base, status: "no_response", paid: false, settlement: "not_found", message: "The seller did not answer and no transfer is on chain; the payment can no longer land. Nothing was paid." };
+            await deps.store.release(K.spent(s.rec.payer), id);
             await finishWith(s.rec, result, deps);
             return result;
         }
@@ -1643,7 +1788,7 @@ async function recheckUnconfirmed(id, r, deps) {
             };
         }
         else if ((used === false || chain.settlement === "not_found") && Date.now() > s.landBy) {
-            await addSpent(deps.store, s.rec.payer, -BigInt(s.priceMicros), s.currency ?? "USD");
+            await deps.store.release(K.spent(s.rec.payer), id, { m: s.priceMicros, c: s.currency });
             next = {
                 ...r,
                 status: delivered ? r.status : "rejected_by_seller",

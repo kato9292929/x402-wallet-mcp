@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ARBITRUM, SOLANA } from "../src/chains.js";
 import { quoteProblem } from "../src/x402/near-intents.js";
 import { parseParams } from "../src/remote/params.js";
@@ -264,5 +264,80 @@ describe("NEAR Intents: the approval page", () => {
     const html = approvalPage((await s.store.get<any>(`ap:p:${id}`))!, ORIGIN);
     for (const x of ["You send", "one-time deposit address", "Seller receives", "Refunds go to", "Send before", "0.01 USDC on Solana"]) expect(html).toContain(x);
     for (const m of html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)) expect(() => new Function(m[1])).not.toThrow();
+  });
+});
+
+describe("NEAR Intents and the 24-hour total", () => {
+  const later = async (ms: number, run: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const OVER = 21 * 60_000;
+
+  it("counts the quoted amount when the deposit address is shown, so a second one cannot go over", async () => {
+    const s = setup({ q: "?daily=0.03" });
+    const [a, b] = [await s.start(), await s.start()];
+    await buildPayment(a.id, a.t, s.deps, PAYER);
+    expect(await s.spent()).toMatchObject([{ m: "20062", id: a.id, w: expect.any(Number) }]);
+    await expect(buildPayment(b.id, b.t, s.deps, PAYER)).rejects.toThrow(/Nothing was paid/);
+    s.chain.logs.push(TX);
+    s.chain.receipts[TX] = "0x1";
+    await signAndPay(a.id, a.t, TX, s.deps);
+    const kept: any[] = await s.spent();
+    expect(kept).toHaveLength(1);
+    expect(kept[0].w).toBeUndefined();
+  });
+
+  it("two addresses shown at once: only one passes", async () => {
+    const s = setup({ q: "?daily=0.03" });
+    const [a, b] = [await s.start(), await s.start()];
+    const r = await Promise.allSettled([buildPayment(a.id, a.t, s.deps, PAYER), buildPayment(b.id, b.t, s.deps, PAYER)]);
+    expect(r.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await s.spent()).toHaveLength(1);
+  });
+
+  it("nothing sent by the deadline: it is taken off, by asking for the result or by the next payment", async () => {
+    for (const how of ["result", "next"] as const) {
+      const s = setup({ q: `?daily=0.03&base=${PAYER}` });
+      const a = await s.start();
+      await buildPayment(a.id, a.t, s.deps, PAYER);
+      await later(OVER, async () => {
+        if (how === "result") expect(await getResult(a.id, s.deps)).toMatchObject({ status: "expired", paid: false });
+        else expect((await s.start()).r.status).toBe("awaiting_approval");
+        expect(await s.spent()).toEqual([]);
+      });
+    }
+  });
+
+  it("a transfer nobody reported stays counted, also after the link was rejected", async () => {
+    for (const reject of [false, true]) {
+      const s = setup({ q: `?daily=0.03&base=${PAYER}` });
+      const a = await s.start();
+      await buildPayment(a.id, a.t, s.deps, PAYER);
+      if (reject) await rejectPayment(a.id, a.t, s.deps);
+      s.chain.logs.push(TX);
+      s.chain.receipts[TX] = "0x1";
+      await later(OVER, async () => {
+        const next = await s.start();
+        expect(next.r.status).toBe("blocked");
+        const kept: any[] = await s.spent();
+        expect(kept).toMatchObject([{ m: "20062", id: a.id }]);
+        expect(kept[0].w).toBeUndefined();
+      });
+    }
+  });
+
+  it("a deposit that was returned leaves the total", async () => {
+    const s = setup({ answers: [{ status: 402, receipt: { success: false, errorReason: "invalid_exact_near_intents_payment_failed", extra: { status: "REFUNDED" } } }] });
+    const a = await s.start();
+    await buildPayment(a.id, a.t, s.deps, PAYER);
+    s.chain.logs.push(TX);
+    s.chain.receipts[TX] = "0x1";
+    expect(await signAndPay(a.id, a.t, TX, s.deps)).toMatchObject({ paid: false });
+    expect(await s.spent()).toEqual([]);
   });
 });

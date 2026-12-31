@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { LNBTC, parseUsdToMicros } from "../src/chains.js";
 import { SpendGuard } from "../src/limits.js";
@@ -289,5 +289,82 @@ describe("the Lightning 24-hour limit", () => {
     // Another connection has its own count.
     const other = { ...d, client: { ...d.client!, conn: "s:other" } };
     expect(((await requestPayment(p, { url: URL_, asset: "BTC" }, ORIGIN, other)) as any).status).toBe("awaiting_approval");
+  });
+});
+
+describe("Lightning and the 24-hour total", () => {
+  const KEY = "ap:s:lightning:conn:s:test";
+  /** The store follows the tests' clock. */
+  const clocked = () => {
+    const x = deps(() => [lnAccept()]);
+    x.d.store = memoryStore(() => Date.now());
+    return x;
+  };
+  /** The approval page runs in the user's browser, not in the agent's connection. */
+  const onPage = (d: FlowDeps): FlowDeps => ({ ...d, client: undefined });
+  const list = async (d: FlowDeps) => (await d.store.get<any[]>(KEY)) ?? [];
+  const start = async (d: FlowDeps, p = params) => {
+    const r: any = await requestPayment(p, { url: URL_, asset: "BTC" }, ORIGIN, d);
+    return { r, id: r.request_id as string, t: r.approve_url ? new URL(r.approve_url).searchParams.get("t") : null };
+  };
+  const later = async (ms: number, run: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const tight = parseParams(new URL(`${ORIGIN}/mcp?lightning=test&daily_sats=200`));
+
+  it("counts the invoice with the fee allowance when it is shown, once, and keeps it when paid", async () => {
+    const { d } = clocked();
+    const { id, t } = await start(d);
+    expect(await list(d)).toEqual([]);
+    await buildPayment(id, t, onPage(d));
+    await buildPayment(id, t, onPage(d));
+    expect(await list(d)).toMatchObject([{ m: "110000000", c: "SAT", id, x: expect.any(Number) }]);
+    expect(await signAndPay(id, t, PREIMAGE, d)).toMatchObject({ paid: true });
+    const kept = await list(d);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].x).toBeUndefined();
+    // Another currency's total is not touched.
+    expect(kept.every((e) => e.c === "SAT")).toBe(true);
+  });
+
+  it("shows no second invoice that would go over, until the first one's time is over unpaid", async () => {
+    const { d } = clocked();
+    const [a, b] = [await start(d, tight), await start(d, tight)];
+    await buildPayment(a.id, a.t, onPage(d));
+    await expect(buildPayment(b.id, b.t, onPage(d))).rejects.toThrow(/24-hour limit for Lightning.*nothing was paid/);
+    expect(await getResult(b.id, d)).toMatchObject({ status: "blocked", paid: false });
+    const until = (await list(d))[0].x;
+    await later(until - Date.now() + 1000, async () => {
+      const c = await start(d, tight);
+      expect(c.r.status).toBe("awaiting_approval");
+      await buildPayment(c.id, c.t, onPage(d));
+      expect((await list(d)).map((e) => e.id)).toEqual([c.id]);
+    });
+  });
+
+  it("counts a proof that comes after the link ended, whatever the limit, and does not send it", async () => {
+    for (const how of ["chat", "page"] as const) {
+      const { d, sent } = clocked();
+      const { id, t } = await start(d, tight);
+      await buildPayment(id, t, onPage(d));
+      const until = (await list(d))[0].x;
+      await later(until - Date.now() + 1000, async () => {
+        // The total has been used up meanwhile.
+        await d.store.set(KEY, [{ t: Date.now(), m: "200000000", c: "SAT", id: "other" }], 86400);
+        await expect(submitPreimage(id, "ab".repeat(32), d)).rejects.toThrow(/expired/);
+        const out: any = how === "chat" ? await submitPreimage(id, PREIMAGE, d) : await signAndPay(id, t, PREIMAGE, d);
+        expect(out).toMatchObject({ status: "not_delivered", paid: true });
+        expect((await list(d)).map((e) => e.id)).toEqual(["other", id]);
+        await submitPreimage(id, PREIMAGE, d);
+        expect(await list(d)).toHaveLength(2);
+        expect(await getResult(id, d)).toMatchObject({ paid: true, lightning: { payment_hash: PAYMENT_HASH, preimage: PREIMAGE } });
+      });
+      expect(sent).toHaveLength(0);
+    }
   });
 });

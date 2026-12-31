@@ -28,6 +28,10 @@ export class SpendGuard {
     static charge(cfg, micros, currency) {
         return currency === "SAT" ? micros + parseUsdToMicros(cfg.perCallMaxFeeSats) : micros;
     }
+    /** The owner's 24-hour (per-session) limit for a currency, in micro-units. */
+    static total(cfg, currency) {
+        return parseUsdToMicros(currency === "SAT" ? cfg.perSessionMaxSats : currency === "JPY" ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
+    }
     get sessionSpentMicros() {
         return this.spent.USD;
     }
@@ -51,7 +55,7 @@ export class SpendGuard {
         const jpy = currency === "JPY";
         const sat = currency === "SAT";
         const perCall = parseUsdToMicros(sat ? cfg.perCallMaxSats : jpy ? cfg.perCallMaxJpy : cfg.perCallMaxUsd);
-        const perSession = parseUsdToMicros(sat ? cfg.perSessionMaxSats : jpy ? cfg.perSessionMaxJpy : cfg.perSessionMaxUsd);
+        const perSession = SpendGuard.total(cfg, currency);
         const price = sat ? formatAssetAmount(micros, { symbol: "BTC" }) : jpy ? `${formatMicros(micros)} JPYC` : `$${formatMicros(micros)}`;
         const which = sat ? " for Lightning" : jpy ? " for JPY assets" : "";
         // Messages carry the price only: limit, spend and balance values never leave the server.
