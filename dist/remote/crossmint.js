@@ -17,7 +17,7 @@
  */
 import { createHash, createPrivateKey, createPublicKey, randomBytes, sign as rsaSign, verify as ecVerify } from "node:crypto";
 import { BASE, BASE_SEPOLIA } from "../chains.js";
-export const CROSSMINT_SDK_PATH = "/crossmint/wallets-1.24.1.js";
+export const CROSSMINT_SDK_PATH = "/crossmint/wallets-1.28.0.js";
 export const JWT_AUDIENCE = "crossmint.com";
 /** How long a login is kept on the device before the passkey is asked again. The wallet's signer is still the passkey. */
 export const JWT_TTL_S = 12 * 3600;
