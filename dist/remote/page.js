@@ -431,6 +431,7 @@ $("cmstart").onclick = async () => {
     msg("Paying…");
     const r = await post("sign", { signature, setupTx });
     if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to " + AGENT + " and say you approved.");
+    else if (r.status === "blocked" && r.message) finish(r.message + " Go back to " + AGENT + ".", "");
     else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + ". Go back to " + AGENT + " and say you approved.", r.paid === false ? "" : "err");
   } catch (e) {
     $("cmstart").disabled = $("approve").disabled = false;
@@ -531,6 +532,7 @@ $("approve").onclick = async () => {
     if (r.status === "fulfilled" || r.status === "recovered_by_retry") finish("Paid. Go back to " + AGENT + " and say you approved.");
     else if (r.status === "unconfirmed") finish("Sent, but whether the payment landed could not be confirmed yet, so it is not shown as paid. Go back to " + AGENT + " and say you approved: it is checked again there.", "");
     else if (r.status === "processing") finish("Sent. The seller has not answered yet, so the result will be checked later. Go back to " + AGENT + " and say you approved.", "");
+    else if (r.status === "blocked" && r.message) finish(r.message + " Go back to " + AGENT + ".", "");
     else finish("Result: " + r.status + (r.refusal_reason || r.seller_error ? " (" + (r.refusal_reason || r.seller_error) + ")" : "") + (r.wallet_changes ? " · " + r.wallet_changes : "") + ". Go back to " + AGENT + " and say you approved.", r.paid === false ? "" : "err");
   } catch (e) {
     $("approve").disabled = false;
