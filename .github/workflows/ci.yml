@@ -40,3 +40,20 @@ jobs:
             if (!j.mcpServers.agentpay402.args.includes(`agentpay402-mcp@${p.version}`)) bad.push("mcp.json does not pin agentpay402-mcp@" + p.version);
             if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
           '
+
+  risk-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: List changed risk paths in the job summary
+        run: |
+          out="$(scripts/risk-paths.sh "origin/${{ github.base_ref }}")"
+          if [ -n "$out" ]; then
+            { echo "### Risk paths changed — a person reviews these before merge"; echo; echo '```'; echo "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Risk paths changed::$(echo "$out" | cut -f1 | tr '\n' ' ')"
+          else
+            echo "No risk paths changed." >> "$GITHUB_STEP_SUMMARY"
+          fi

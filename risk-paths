@@ -1,0 +1,33 @@
+# Paths where a change needs a person to review it before merge. Listed in the CI job summary of each PR
+# (scripts/risk-paths.sh); it does not block merging.
+# One glob per line, matched against repository-relative paths. "**" crosses directories.
+
+# Payments, their records and the limits
+src/remote/payments.ts
+src/remote/store.ts
+src/remote/limits.ts
+src/limits.ts
+
+# Wallets and signing
+src/remote/crossmint.ts
+src/remote/crossmint-client.ts
+src/remote/smart-signature.ts
+src/remote/wallet.ts
+src/remote/browser/**
+src/chains.ts
+src/x402/**
+src/safe/**
+src/lightning/**
+src/providers/**
+
+# What the site serves
+app/**
+public/terms.html
+public/privacy.html
+
+# Dependencies, CI and this list
+package.json
+package-lock.json
+.github/**
+risk-paths
+scripts/risk-paths.sh
